@@ -5,5 +5,5 @@
   },
   "editor.formatOnSave": true,
   "terminal.integrated.cwd": "${workspaceFolder}",
-  "dev.containers.dockerSocketPath": "/Users/pradyot/.colima/default/docker.sock"
+  "dev.containers.dockerSocketPath": "${env:HOME}/.colima/default/docker.sock"
 }

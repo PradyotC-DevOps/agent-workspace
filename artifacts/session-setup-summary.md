@@ -3,7 +3,7 @@
 - **Isolation stack**: Colima (`vz` microVM) -> Docker (`compose.yaml`, mount scoped to `.:/workspace:cached`, named volumes `agent_memory` and `workspace_venv`) -> Dev Container (`.devcontainer/devcontainer.json`).
 - **Fixes applied**:
   - Created `.devcontainer/devcontainer.json` pointing to `../compose.yaml` (`workspace` service, `/workspace`).
-  - Updated `.vscode/settings.json` with `"dev.containers.dockerSocketPath": "/Users/pradyot/.colima/default/docker.sock"` and removed host-only `python.defaultInterpreterPath` (kept inside `.devcontainer/devcontainer.json`).
+  - Updated `.vscode/settings.json` with `"dev.containers.dockerSocketPath": "~/.colima/default/docker.sock"` and removed host-only `python.defaultInterpreterPath` (kept inside `.devcontainer/devcontainer.json`).
   - Added `wget` and `procps` to `Dockerfile` so Antigravity IDE remote server installation succeeds.
   - Rebuilt and started `agent-workspace` container via `docker compose up -d --build`.
 - **Next steps**:
