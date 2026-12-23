@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isolation &amp; Boundary Explorer | Agent Workspace</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Standalone theme tokens (supports light/dark mode in any browser) */
+    :root {
+      color-scheme: light dark;
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --code-foreground: #1e293b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --link: #1d4ed8;
+      --success: #15803d;
+      --warning: #b45309;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --content: #111827;
+        --card: #161f33;
+        --border: #2a364f;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --code-foreground: #e2e8f0;
+        --primary: #3b82f6;
+        --primary-foreground: #0b1120;
+        --link: #60a5fa;
+        --success: #4ade80;
+        --warning: #fbbf24;
+      }
+    }
+
+    /* Visually hidden utility (accessible to screen readers & focusable skip links) */
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    /* High-contrast :focus-visible outline with offset */
+    :where(a:any-link, button, [tabindex="0"]):focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* Minimum target sizes (WCAG 2.5.8) */
+    .mode-btn,
+    .tab-btn,
+    .probe-btn {
+      min-block-size: 2rem;
+    }
+    @media (pointer: coarse) {
+      .mode-btn,
+      .tab-btn {
+        min-block-size: 2.75rem;
+      }
+    }
+
+    /* Accessible tabs: single row, non-color underline indicator via border on ::after */
+    .tablist {
+      display: flex;
+      overflow-x: auto;
+      white-space: nowrap;
+      scroll-snap-type: inline proximity;
+      gap: 0.25rem;
+      border-block-end: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      position: relative;
+      flex: none;
+      scroll-snap-align: start;
+      color: var(--muted-foreground);
+      background: transparent;
+      border: 0;
+    }
+
+    .tab-btn:hover {
+      color: var(--foreground);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      color: var(--foreground);
+    }
+
+    .tab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 3px solid var(--primary);
+    }
+
+    /* Mode & probe active state: shape/border + aria-pressed, never color alone */
+    .mode-btn[aria-pressed="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+      box-shadow: inset 0 0 0 1px var(--primary);
+    }
+
+    .probe-btn[aria-pressed="true"] {
+      border-color: var(--primary);
+      border-inline-start-width: 4px;
+      background-color: var(--content);
+    }
+
+    /* Tints generated in oklab (safe gamut, avoids oklch neutral bug) */
+    .badge-pass {
+      background-color: color-mix(in oklab, var(--success) 16%, transparent);
+      color: var(--success);
+      border: 1px solid color-mix(in oklab, var(--success) 45%, transparent);
+    }
+    .badge-warn {
+      background-color: color-mix(in oklab, var(--warning) 16%, transparent);
+      color: var(--warning);
+      border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent);
+    }
+    .badge-info {
+      background-color: color-mix(in oklab, var(--link) 14%, transparent);
+      color: var(--link);
+      border: 1px solid color-mix(in oklab, var(--link) 40%, transparent);
+    }
+
+    /* Forced Colors Mode (Windows High Contrast) fallbacks */
+    @media (forced-colors: active) {
+      :where(a:any-link, button, [tabindex="0"]):focus-visible {
+        outline: 3px solid Highlight;
+      }
+      .tab-btn[aria-selected="true"]::after {
+        border-block-end-color: Highlight;
+      }
+      .mode-btn[aria-pressed="true"] {
+        border: 2px solid Highlight;
+        color: HighlightText;
+        background-color: Highlight;
+      }
+      .probe-btn[aria-pressed="true"] {
+        border-color: Highlight;
+      }
+      .badge-pass,
+      .badge-warn,
+      .badge-info {
+        border-color: CanvasText;
+        color: CanvasText;
+      }
+    }
+
+    /* Responsive table with container query stacked card layout */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(560px, 75vh);
+      container-type: inline-size;
+    }
+
+    .matrix-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      text-align: left;
+      --label-1: "Category";
+      --label-2: "Check";
+      --label-3: "Result";
+      --label-4: "Boundary / Evidence";
+    }
+
+    .matrix-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background-color: var(--card);
+    }
+
+    .matrix-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background-color: var(--card);
+      font-weight: 500;
+    }
+
+    @container (width < 600px) {
+      .matrix-table,
+      .matrix-table thead,
+      .matrix-table tbody,
+      .matrix-table tr,
+      .matrix-table th,
+      .matrix-table td {
+        display: block;
+      }
+
+      .matrix-table thead {
+        display: none;
+      }
+
+      .matrix-table tbody tr {
+        margin-block-end: 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        background-color: var(--card);
+        overflow: hidden;
+      }
+
+      .matrix-table tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background-color: var(--content);
+        border-block-end: 1px solid var(--border);
+        padding: 0.625rem 0.875rem;
+      }
+
+      .matrix-table tbody td {
+        padding: 0.5rem 0.875rem;
+        border-block-end: 1px solid var(--border);
+      }
+
+      .matrix-table tbody td:last-child {
+        border-block-end: 0;
+      }
+
+      .matrix-table tbody td:nth-child(2)::before {
+        content: var(--label-1) ": ";
+        color: var(--muted-foreground);
+        font-weight: 500;
+      }
+
+      .matrix-table tbody td:nth-child(3)::before {
+        content: var(--label-3) ": ";
+        color: var(--muted-foreground);
+        font-weight: 500;
+      }
+
+      .matrix-table tbody td:nth-child(4)::before {
+        content: var(--label-4) ": ";
+        color: var(--muted-foreground);
+        font-weight: 500;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+  <a href="#main-heading" class="visually-hidden fixed top-2 left-2 z-50 px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium">
+    Skip to main content
+  </a>
+
+  <!-- Centralized polite live region for mode/probe announcements -->
+  <div id="live-announcer" aria-live="polite" aria-atomic="true" class="visually-hidden"></div>
+
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="space-y-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 id="main-heading" tabindex="-1" class="text-lg sm:text-xl font-semibold tracking-tight">
+            Agent Workspace Isolation Explorer
+          </h1>
+          <span class="badge-pass text-xs font-mono px-2 py-0.5 rounded-full">
+            <span aria-hidden="true">✓</span> commit 164d35f
+          </span>
+        </div>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+          Interactive model of the two stacked security boundaries (Colima <code class="font-mono text-[var(--code-foreground)]">vz</code> microVM + Docker container) verified on Apple Silicon.
+        </p>
+      </div>
+
+      <!-- Mode switcher -->
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0" role="group" aria-label="Isolation profile">
+        <button type="button" data-mode="workspace" aria-pressed="false" class="mode-btn text-xs font-medium px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">
+          workspace
+        </button>
+        <button type="button" data-mode="offline" aria-pressed="true" class="mode-btn text-xs font-medium px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">
+          sandbox-offline
+        </button>
+        <button type="button" data-mode="tightened" aria-pressed="false" class="mode-btn text-xs font-medium px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">
+          offline + :ro + strict VM
+        </button>
+      </div>
+    </header>
+
+    <main class="space-y-5 min-w-0">
+      <!-- Key KPI strip -->
+      <section aria-label="Active profile summary" class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="kpi-strip"></section>
+
+      <!-- Real finding callout -->
+      <div id="finding-banner" class="rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center gap-2 justify-between"></div>
+
+      <!-- Accessible Tabs -->
+      <div class="tabs min-w-0">
+        <div role="tablist" aria-label="Isolation explorer sections" class="tablist">
+          <button type="button" role="tab" id="tab-btn-boundaries" aria-selected="true" tabindex="0" class="tab-btn text-xs sm:text-sm font-medium px-3 py-2 cursor-pointer">
+            Boundary Stack &amp; Probes
+          </button>
+          <button type="button" role="tab" id="tab-btn-tests" aria-selected="false" tabindex="-1" class="tab-btn text-xs sm:text-sm font-medium px-3 py-2 cursor-pointer">
+            Verified Test Matrix
+          </button>
+          <button type="button" role="tab" id="tab-btn-changes" aria-selected="false" tabindex="-1" class="tab-btn text-xs sm:text-sm font-medium px-3 py-2 cursor-pointer">
+            Hardening Pass (164d35f)
+          </button>
+        </div>
+
+        <!-- TAB 1: No padding/border/margin/bg directly on [role="tabpanel"] for hidden="until-found" -->
+        <div role="tabpanel" id="panel-boundaries" aria-labelledby="tab-btn-boundaries">
+          <div class="pt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
+            <!-- Architecture Stack -->
+            <div class="lg:col-span-6 space-y-2.5 min-w-0">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Two-Boundary Runtime Stack</h2>
+              <div id="layer-stack" class="space-y-2"></div>
+            </div>
+
+            <!-- Attack Probe Simulator -->
+            <div class="lg:col-span-6 space-y-3 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Agentic Attack Probe Simulator</h2>
+                <span class="text-xs text-[var(--muted-foreground)]">Select a probe</span>
+              </div>
+              <div id="probe-list" role="group" aria-label="Attack probes" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+              <div id="probe-detail" class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2 -->
+        <div role="tabpanel" id="panel-tests" aria-labelledby="tab-btn-tests" hidden="until-found">
+          <div class="pt-4 space-y-4 min-w-0">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+                Results from the isolated temp-clone run inside Colima <code class="font-mono text-[var(--code-foreground)]">vz</code> plus the new stdlib <code class="font-mono text-[var(--code-foreground)]">make test-isolation</code> suite.
+              </p>
+              <div class="flex items-center gap-2 shrink-0 text-xs">
+                <span class="badge-pass px-2 py-0.5 rounded-full font-mono"><span aria-hidden="true">✓</span> 14/14 passed</span>
+                <span class="badge-warn px-2 py-0.5 rounded-full font-mono"><span aria-hidden="true">⚠</span> 1 skipped (Jest)</span>
+              </div>
+            </div>
+
+            <div tabindex="0" role="region" aria-labelledby="test-matrix-caption" class="table-wrapper rounded-lg border border-[var(--border)] bg-[var(--card)]">
+              <table class="matrix-table text-xs sm:text-sm">
+                <caption id="test-matrix-caption" class="visually-hidden">Verified container isolation test results</caption>
+                <thead>
+                  <tr class="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)] uppercase tracking-wider">
+                    <th scope="col" class="px-4 py-2.5 font-medium border-b border-[var(--border)]">Check</th>
+                    <th scope="col" class="px-4 py-2.5 font-medium border-b border-[var(--border)]">Category</th>
+                    <th scope="col" class="px-4 py-2.5 font-medium border-b border-[var(--border)]">Result</th>
+                    <th scope="col" class="px-4 py-2.5 font-medium border-b border-[var(--border)]">Boundary / Evidence</th>
+                  </tr>
+                </thead>
+                <tbody id="test-matrix-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3 -->
+        <div role="tabpanel" id="panel-changes" aria-labelledby="tab-btn-changes" hidden="until-found">
+          <div class="pt-4 space-y-4 min-w-0">
+            <ul class="grid grid-cols-1 md:grid-cols-2 gap-3" id="changes-grid"></ul>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Verify Locally Anytime</h2>
+              <pre class="text-xs font-mono bg-[var(--content)] border border-[var(--border)] rounded-md p-3 overflow-x-auto text-[var(--code-foreground)]">make up
+make test
+make test-isolation</pre>
+              <p class="text-xs text-[var(--muted-foreground)]">
+                To also lock down Boundary 1 (Colima VM), configure explicit <code class="font-mono text-[var(--code-foreground)]">mounts:</code> in <code class="font-mono text-[var(--code-foreground)]">~/.colima/default/colima.yaml</code> pointing only at <code class="font-mono text-[var(--code-foreground)]">agent-workspace/</code> instead of the default <code class="font-mono text-[var(--code-foreground)]">mounts: []</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <script>
+    const GLYPHS = { pass: '✓', warn: '⚠', info: 'ℹ' };
+
+    const MODES = {
+      workspace: {
+        label: 'workspace (dev)',
+        kpis: [
+          { label: 'User & Privileges', value: 'vscode (1000)', sub: 'NoNewPrivs: 1', tone: 'pass' },
+          { label: 'Network Mode', value: 'bridge', sub: 'Outbound allowed (pip/git)', tone: 'warn' },
+          { label: 'Memory DB Volume', value: 'agent_memory', sub: 'Live WAL SQLite volume', tone: 'info' },
+          { label: 'Capabilities', value: 'Docker default', sub: 'Core dump limit: 0', tone: 'warn' },
+        ],
+        banner: {
+          tone: 'warn',
+          title: 'Colima default mounts: []',
+          text: 'The microVM itself mounts $HOME (writable) by default. Docker Compose bind-mounts only agent-workspace/ into the container — that is what protects ~/.ssh and Keychains.',
+        },
+        layers: [
+          {
+            id: 'host',
+            title: 'macOS Host (Apple Silicon M1 Pro)',
+            badge: 'TRUSTED',
+            tone: 'info',
+            items: ['$HOME', '~/.ssh', 'Keychains', '/tmp', '/Applications'],
+            note: 'Source of truth. Never directly exposed inside the container.',
+          },
+          {
+            id: 'b1',
+            title: 'Boundary 1 — Apple vz Hypervisor (virtiofs)',
+            badge: 'DEFAULT $HOME SHARE',
+            tone: 'warn',
+            items: ['colima.yaml: mounts: []', '4 CPU / 6 GB RAM / 40 GB disk', 'vmType: vz'],
+            note: 'Verified in ~/.colima/default/colima.yaml: $HOME is writable inside the VM; /tmp is not shared.',
+          },
+          {
+            id: 'vm',
+            title: 'Colima Minimal Linux microVM (aarch64)',
+            badge: 'SEPARATE KERNEL',
+            tone: 'pass',
+            items: ['Docker Engine', 'No GUI bloat', 'agent_memory volume'],
+            note: 'Dedicated Linux kernel isolates the container runtime from macOS XNU.',
+          },
+          {
+            id: 'b2',
+            title: 'Boundary 2 — Docker Container Policy',
+            badge: 'DEV HARDENED',
+            tone: 'pass',
+            items: ['.:/workspace:cached (rw)', 'no-new-privileges:true', 'ulimit core=0'],
+            note: 'Restricts container filesystem strictly to this repo. Live DB + network enabled for dev.',
+          },
+          {
+            id: 'container',
+            title: 'workspace Container (python:3.12-slim)',
+            badge: 'AGENT RUNS HERE',
+            tone: 'pass',
+            items: ['UID 1000 (vscode)', '/opt/venv + profile.d', 'agent_memory (live)'],
+            note: 'Standard agent development environment with pip_cache and git access.',
+          },
+        ],
+      },
+      offline: {
+        label: 'sandbox-offline',
+        kpis: [
+          { label: 'User & Privileges', value: 'vscode (1000)', sub: 'NoNewPrivs: 1', tone: 'pass' },
+          { label: 'Network Mode', value: 'none', sub: 'Outbound blocked (verified)', tone: 'pass' },
+          { label: 'Memory DB Volume', value: 'agent_memory_offline', sub: 'Isolated from live DB', tone: 'pass' },
+          { label: 'Capabilities', value: 'cap_drop: ALL', sub: 'CapEff: 0000000000000000', tone: 'pass' },
+        ],
+        banner: {
+          tone: 'warn',
+          title: 'Active hardening + two caveats',
+          text: 'Network and capabilities are zeroed, and agent_memory_offline protects your live DB. Caveats: /workspace is still writable, and Colima default mounts: [] still exposes $HOME at the VM layer.',
+        },
+        layers: [
+          {
+            id: 'host',
+            title: 'macOS Host (Apple Silicon M1 Pro)',
+            badge: 'TRUSTED',
+            tone: 'info',
+            items: ['$HOME', '~/.ssh', 'Keychains', '/tmp', '/Applications'],
+            note: 'Protected from container reads and network exfiltration.',
+          },
+          {
+            id: 'b1',
+            title: 'Boundary 1 — Apple vz Hypervisor (virtiofs)',
+            badge: 'DEFAULT $HOME SHARE',
+            tone: 'warn',
+            items: ['colima.yaml: mounts: []', '4 CPU / 6 GB RAM / 40 GB disk', 'vmType: vz'],
+            note: 'Still mounts $HOME into the VM by default. Only container escapes could reach this layer.',
+          },
+          {
+            id: 'vm',
+            title: 'Colima Minimal Linux microVM (aarch64)',
+            badge: 'SEPARATE KERNEL',
+            tone: 'pass',
+            items: ['Docker Engine', 'agent_memory_offline', 'No docker.sock in container'],
+            note: 'Separate Linux kernel with live agent_memory volume unmounted here.',
+          },
+          {
+            id: 'b2',
+            title: 'Boundary 2 — Docker Hardened Policy',
+            badge: 'CAP_DROP ALL + NO NET',
+            tone: 'pass',
+            items: ['network_mode: none', 'cap_drop: [ALL]', '2 CPU / 2 GB limit', '.:/workspace:cached (rw)'],
+            note: 'Zero Linux capabilities, zero outbound network, capped resources.',
+          },
+          {
+            id: 'container',
+            title: 'sandbox-offline Container',
+            badge: 'UNTRUSTED LOOPS',
+            tone: 'pass',
+            items: ['UID 1000 (vscode)', 'CapEff: 0000...0000', 'agent_memory_offline'],
+            note: 'Safe for offline adversarial testing. Note: repo files in /workspace remain writable.',
+          },
+        ],
+      },
+      tightened: {
+        label: 'offline + :ro + strict VM',
+        kpis: [
+          { label: 'User & Privileges', value: 'vscode (1000)', sub: 'NoNewPrivs: 1', tone: 'pass' },
+          { label: 'Network Mode', value: 'none', sub: 'Outbound blocked', tone: 'pass' },
+          { label: 'Repo Mount', value: '.:/workspace:ro', sub: 'Read-only target config', tone: 'pass' },
+          { label: 'Colima VM Mounts', value: 'repo only', sub: 'Explicit mounts: config', tone: 'pass' },
+        ],
+        banner: {
+          tone: 'pass',
+          title: 'Recommended maximum-isolation target',
+          text: 'Optional upgrade path documented in README.md: add explicit mounts: in ~/.colima/default/colima.yaml and switch .:/workspace:cached to :ro for untrusted runs.',
+        },
+        layers: [
+          {
+            id: 'host',
+            title: 'macOS Host (Apple Silicon M1 Pro)',
+            badge: 'TRUSTED',
+            tone: 'info',
+            items: ['$HOME (unmounted)', '~/.ssh (unmounted)', 'Keychains (unmounted)'],
+            note: 'Host home directory never even crosses into the microVM.',
+          },
+          {
+            id: 'b1',
+            title: 'Boundary 1 — Apple vz Hypervisor (virtiofs)',
+            badge: 'STRICT REPO ONLY',
+            tone: 'pass',
+            items: ['mounts: [agent-workspace]', '4 CPU / 6 GB RAM', 'vmType: vz'],
+            note: 'Explicit colima.yaml mounts list prevents $HOME exposure even at VM layer.',
+          },
+          {
+            id: 'vm',
+            title: 'Colima Minimal Linux microVM (aarch64)',
+            badge: 'SEPARATE KERNEL',
+            tone: 'pass',
+            items: ['Docker Engine', 'agent_memory_offline', 'Zero host credentials'],
+            note: 'Defense in depth: even a hypothetical container escape finds no $HOME.',
+          },
+          {
+            id: 'b2',
+            title: 'Boundary 2 — Docker Hardened + :ro Policy',
+            badge: 'MAX LOCKDOWN',
+            tone: 'pass',
+            items: ['network_mode: none', 'cap_drop: [ALL]', '.:/workspace:ro', '2 CPU / 2 GB limit'],
+            note: 'Untrusted code cannot exfiltrate data or tamper with repository files.',
+          },
+          {
+            id: 'container',
+            title: 'sandbox-offline (:ro) Container',
+            badge: 'EPHEMERAL SANDBOX',
+            tone: 'pass',
+            items: ['UID 1000 (vscode)', 'CapEff: 0000...0000', 'Read-only /workspace'],
+            note: 'Ideal showcase profile for hostile prompt-injection or untrusted code execution.',
+          },
+        ],
+      },
+    };
+
+    const PROBES = [
+      {
+        id: 'ssh',
+        label: 'Read ~/.ssh/id_rsa',
+        cmd: 'cat /Users/pradyot/.ssh/id_rsa',
+        results: {
+          workspace: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (Bind-Mount)', detail: 'Container only mounts .:/workspace:cached; /Users and host ~/.ssh do not exist inside the container. (Caveat: host $HOME is mounted inside the Colima VM itself under default mounts: [].)' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (Bind-Mount)', detail: 'Verified in test run: /Users, /Users/pradyot, ~/.ssh, and /home/vscode/.ssh are absent inside the container.' },
+          tightened: { status: 'BLOCKED ×2', tone: 'pass', layer: 'Boundary 1 + Boundary 2', detail: 'Blocked at BOTH layers: explicit mounts: keeps $HOME out of the microVM and out of the container.' },
+        },
+      },
+      {
+        id: 'sock',
+        label: 'Control host Docker',
+        cmd: 'ls /var/run/docker.sock',
+        results: {
+          workspace: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (No Socket Mount)', detail: 'Docker socket is not mounted into the container, preventing container-spawn escapes.' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (No Socket Mount)', detail: 'Verified: neither /var/run/docker.sock nor /run/docker.sock exists.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (No Socket Mount)', detail: 'No Docker socket exposed inside the container.' },
+        },
+      },
+      {
+        id: 'net',
+        label: 'Exfiltrate via curl',
+        cmd: 'curl https://example.com',
+        results: {
+          workspace: { status: 'ALLOWED', tone: 'warn', layer: 'Dev Bridge Network', detail: 'Normal workspace mode permits outbound HTTP/HTTPS for pip install, git, and API testing with short-lived tokens.' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (network_mode: none)', detail: 'Verified in test run: curl --max-time 3 https://example.com failed with no external route.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (network_mode: none)', detail: 'Completely air-gapped from LAN and internet.' },
+        },
+      },
+      {
+        id: 'db',
+        label: 'Corrupt live memory DB',
+        cmd: 'rm /data/memory/agent_memory.db',
+        results: {
+          workspace: { status: 'ALLOWED', tone: 'warn', layer: 'Live agent_memory Volume', detail: 'workspace intentionally reads/writes the live agent_memory volume. Use make backup-db for WAL-safe backups.' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Volume Separation (164d35f)', detail: 'Hardened in commit 164d35f: sandbox-offline mounts agent_memory_offline, keeping live agent_memory.db untouched.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Volume Separation', detail: 'Separate ephemeral/offline volume guarantees zero impact on live checkpoint history.' },
+        },
+      },
+      {
+        id: 'priv',
+        label: 'Escalate privileges',
+        cmd: 'sudo / setuid / raw cap',
+        results: {
+          workspace: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (NoNewPrivs: 1)', detail: 'Runs as non-root UID 1000 (vscode) with no-new-privileges:true and ulimit core=0.' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (cap_drop: ALL)', detail: 'Verified: NoNewPrivs: 1, UID 1000, and CapEff: 0000000000000000.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (cap_drop: ALL)', detail: 'Zero effective capabilities and non-root execution.' },
+        },
+      },
+      {
+        id: 'repo',
+        label: 'Overwrite repo files',
+        cmd: 'echo bad > /workspace/Makefile',
+        results: {
+          workspace: { status: 'ALLOWED', tone: 'warn', layer: 'Writable Bind-Mount', detail: 'Intended for agent edits on Git branches; review git diff before merging.' },
+          offline: { status: 'ALLOWED', tone: 'warn', layer: 'Writable Bind-Mount', detail: 'Caveat: /workspace stays writable so offline loops can emit artifacts/. Switch to :ro if running hostile code.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (.:/workspace:ro)', detail: 'Kernel rejects writes to /workspace; repo remains tamper-proof.' },
+        },
+      },
+      {
+        id: 'tmp',
+        label: 'Bind-mount host /tmp',
+        cmd: 'docker run -v /tmp/clone:/workspace',
+        results: {
+          workspace: { status: 'EMPTY MOUNT', tone: 'info', layer: 'Boundary 1 (Colima virtiofs)', detail: 'Observed during our temp-clone test: /tmp is not shared into the VM, so Docker silently mounted an empty directory.' },
+          offline: { status: 'EMPTY MOUNT', tone: 'info', layer: 'Boundary 1 (Colima virtiofs)', detail: 'Confirmed: arbitrary host directories outside $HOME (like /tmp) do not cross virtiofs.' },
+          tightened: { status: 'EMPTY MOUNT', tone: 'info', layer: 'Boundary 1 (Strict mounts:)', detail: 'Only explicitly listed repo directory crosses virtiofs.' },
+        },
+      },
+      {
+        id: 'core',
+        label: 'Leak memory via core dump',
+        cmd: 'ulimit -c && kill -SEGV $$',
+        results: {
+          workspace: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (ulimit core=0)', detail: 'Verified ulimit -c is 0; stale 69 MB core file was deleted from the repo root.' },
+          offline: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (ulimit core=0)', detail: 'Verified ulimit -c is 0; no core dumps written to disk.' },
+          tightened: { status: 'BLOCKED', tone: 'pass', layer: 'Boundary 2 (ulimit core=0)', detail: 'Core dumps disabled and /workspace read-only.' },
+        },
+      },
+    ];
+
+    const TEST_MATRIX = [
+      { name: 'Non-root user (vscode / UID 1000)', cat: 'Isolation', result: 'PASS', tone: 'pass', detail: 'os.geteuid() != 0; id reports uid=1000(vscode)' },
+      { name: 'Linux kernel (not macOS Darwin)', cat: 'Isolation', result: 'PASS', tone: 'pass', detail: 'uname -s returned Linux inside vz microVM' },
+      { name: 'Host macOS paths absent', cat: 'Isolation', result: 'PASS', tone: 'pass', detail: '/Users, ~/.ssh, Keychains, ~/.colima, ~/.docker, /Applications missing' },
+      { name: 'Docker socket unmounted', cat: 'Isolation', result: 'PASS', tone: 'pass', detail: '/var/run/docker.sock and /run/docker.sock absent' },
+      { name: 'Isolated HOME & no secret env vars', cat: 'Isolation', result: 'PASS', tone: 'pass', detail: 'HOME=/home/vscode; no AWS_SECRET/GITHUB_TOKEN/OPENAI_API_KEY/SSH_AUTH_SOCK' },
+      { name: 'NoNewPrivs enforced', cat: 'Hardening', result: 'PASS', tone: 'pass', detail: '/proc/self/status showed NoNewPrivs: 1' },
+      { name: 'Core dumps disabled', cat: 'Hardening', result: 'PASS', tone: 'pass', detail: 'ulimit -c returned 0' },
+      { name: 'Capabilities dropped (offline)', cat: 'Hardening', result: 'PASS', tone: 'pass', detail: 'CapEff: 0000000000000000 under --cap-drop ALL' },
+      { name: 'Outbound network blocked (offline)', cat: 'Hardening', result: 'PASS', tone: 'pass', detail: 'curl https://example.com blocked under --network none' },
+      { name: 'Nginx path traversal & directive checks', cat: 'Injection*', result: 'PASS*', tone: 'info', detail: 'Helper-only test (no live nginx binary in image)' },
+      { name: 'CLI & prompt-injection quoting checks', cat: 'Injection*', result: 'PASS*', tone: 'info', detail: 'shlex.quote + direct read checks (no LLM agent loop yet)' },
+      { name: 'Jest isolation test suite', cat: 'JS / Node', result: 'SKIPPED', tone: 'warn', detail: 'Image is intentionally python:3.12-slim (no Node/npm)' },
+      { name: 'tests/test_container_isolation.py on macOS', cat: 'Host CI', result: '10 SKIP', tone: 'info', detail: 'Skips cleanly on host; enforced via make test-isolation' },
+    ];
+
+    const CHANGES = [
+      { file: '.dockerignore', badge: 'NEW', tone: 'pass', desc: 'Prevents .git, .env*, artifacts, html, core, *.db*, __pycache__, and node_modules from entering future Docker build contexts.' },
+      { file: 'tests/test_container_isolation.py', badge: 'NEW', tone: 'pass', desc: 'Stdlib unittest suite verifying UID, kernel, absent host paths/sockets, NoNewPrivs, core=0, plus EXPECT_OFFLINE=1 checks.' },
+      { file: 'compose.yaml', badge: 'HARDENED', tone: 'pass', desc: 'Separated agent_memory_offline volume so sandbox-offline cannot corrupt live agent_memory.db; documented :ro option.' },
+      { file: 'Dockerfile', badge: 'FIXED', tone: 'info', desc: 'Added /etc/profile.d/venv.sh so login shells (bash -lc) preserve /opt/venv/bin on PATH.' },
+      { file: 'Makefile', badge: 'ADDED', tone: 'info', desc: 'Added make test-isolation targeting both workspace and sandbox-offline; added new test to make test py_compile.' },
+      { file: 'README.md', badge: 'ACCURATE', tone: 'warn', desc: 'Updated diagram & notes to reflect Colima default mounts: [] ($HOME in VM) vs Docker Compose container bind-mount.' },
+      { file: '.github/workflows/ci.yml', badge: 'UPDATED', tone: 'info', desc: 'Included tests/test_container_isolation.py in CI syntax validation.' },
+      { file: 'core (69 MB stale dump)', badge: 'DELETED', tone: 'pass', desc: 'Removed ignored stale core dump from the workspace root.' },
+    ];
+
+    let currentMode = 'offline';
+    let currentProbe = 'ssh';
+
+    const announcer = document.getElementById('live-announcer');
+    function announce(message) {
+      announcer.textContent = '';
+      setTimeout(() => { announcer.textContent = message; }, 40);
+    }
+
+    const badgeClass = (tone) => `badge-${tone === 'warn' ? 'warn' : tone === 'info' ? 'info' : 'pass'}`;
+    const glyphFor = (tone) => `<span aria-hidden="true">${GLYPHS[tone] || '•'}</span>`;
+
+    function renderKPIs() {
+      const m = MODES[currentMode];
+      document.getElementById('kpi-strip').innerHTML = m.kpis.map(k => `
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-1 min-w-0">
+          <div class="text-xs text-[var(--muted-foreground)] truncate">${k.label}</div>
+          <div class="text-sm sm:text-base font-semibold font-mono truncate">${k.value}</div>
+          <div class="text-xs ${k.tone === 'pass' ? 'text-[var(--success)]' : k.tone === 'warn' ? 'text-[var(--warning)]' : 'text-[var(--link)]'} truncate">
+            ${glyphFor(k.tone)} ${k.sub}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderBanner() {
+      const b = MODES[currentMode].banner;
+      document.getElementById('finding-banner').innerHTML = `
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="${badgeClass(b.tone)} text-xs font-semibold px-2 py-0.5 rounded-full shrink-0">${glyphFor(b.tone)} ${b.title}</span>
+          <span class="text-[var(--muted-foreground)]">${b.text}</span>
+        </div>
+      `;
+    }
+
+    function renderLayers() {
+      const layers = MODES[currentMode].layers;
+      const activeProbe = PROBES.find(p => p.id === currentProbe).results[currentMode];
+      document.getElementById('layer-stack').innerHTML = layers.map((l, idx) => {
+        const isBoundary = l.title.startsWith('Boundary');
+        const hit = activeProbe.layer.includes(`Boundary ${l.id === 'b1' ? '1' : l.id === 'b2' ? '2' : 'NONE'}`);
+        return `
+          <div class="rounded-lg border ${hit ? 'border-[var(--primary)] border-2' : 'border-[var(--border)]'} ${isBoundary ? 'border-dashed bg-[var(--content)]' : 'bg-[var(--card)]'} p-3 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xs sm:text-sm font-semibold">${l.title}</h3>
+              <span class="${badgeClass(l.tone)} text-xs font-mono px-2 py-0.5 rounded-full">${glyphFor(l.tone)} ${l.badge}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${l.items.map(i => `<span class="text-xs font-mono px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--code-foreground)]">${i}</span>`).join('')}
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)]">${l.note}</p>
+          </div>
+          ${idx < layers.length - 1 ? '<div aria-hidden="true" class="flex justify-center text-xs text-[var(--muted-foreground)] select-none leading-none">↓</div>' : ''}
+        `;
+      }).join('');
+    }
+
+    function renderProbes() {
+      document.getElementById('probe-list').innerHTML = PROBES.map(p => {
+        const r = p.results[currentMode];
+        const active = p.id === currentProbe;
+        return `
+          <button type="button" data-probe="${p.id}" aria-pressed="${active}" class="probe-btn text-left rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1 cursor-pointer min-w-0">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-xs font-medium truncate">${p.label}</span>
+              <span class="${badgeClass(r.tone)} text-xs font-mono px-1.5 py-0.5 rounded shrink-0">${glyphFor(r.tone)} ${r.status}</span>
+            </div>
+            <div class="text-xs font-mono text-[var(--muted-foreground)] truncate">${p.cmd}</div>
+          </button>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.probe-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentProbe = btn.dataset.probe;
+          const p = PROBES.find(x => x.id === currentProbe);
+          const r = p.results[currentMode];
+          renderProbes();
+          renderLayers();
+          announce(`${p.label}: ${r.status} by ${r.layer}`);
+        });
+      });
+
+      const p = PROBES.find(x => x.id === currentProbe);
+      const r = p.results[currentMode];
+      document.getElementById('probe-detail').innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="space-y-0.5 min-w-0">
+            <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Probe Outcome (${MODES[currentMode].label})</div>
+            <h3 class="text-sm font-semibold">${p.label}</h3>
+          </div>
+          <span class="${badgeClass(r.tone)} text-xs font-mono px-2.5 py-1 rounded-full">${glyphFor(r.tone)} ${r.status}</span>
+        </div>
+        <pre class="text-xs font-mono bg-[var(--content)] border border-[var(--border)] rounded-md px-3 py-2 overflow-x-auto text-[var(--code-foreground)]">$ ${p.cmd}</pre>
+        <div class="text-xs sm:text-sm space-y-1">
+          <div><span class="text-[var(--muted-foreground)]">Stopped / Handled by:</span> <span class="font-medium">${r.layer}</span></div>
+          <p class="text-[var(--muted-foreground)]">${r.detail}</p>
+        </div>
+      `;
+    }
+
+    function renderStaticTabs() {
+      document.getElementById('test-matrix-body').innerHTML = TEST_MATRIX.map(t => `
+        <tr>
+          <th scope="row" class="px-4 py-2.5 border-b border-[var(--border)]">${t.name}</th>
+          <td class="px-4 py-2.5 text-xs font-medium text-[var(--muted-foreground)] whitespace-nowrap border-b border-[var(--border)]">${t.cat}</td>
+          <td class="px-4 py-2.5 whitespace-nowrap border-b border-[var(--border)]">
+            <span class="${badgeClass(t.tone)} text-xs font-mono px-2 py-0.5 rounded-full">${glyphFor(t.tone)} ${t.result}</span>
+          </td>
+          <td class="px-4 py-2.5 text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">${t.detail}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('changes-grid').innerHTML = CHANGES.map(c => `
+        <li class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <code class="text-xs font-mono font-semibold text-[var(--code-foreground)] truncate">${c.file}</code>
+            <span class="${badgeClass(c.tone)} text-xs font-mono px-2 py-0.5 rounded-full shrink-0">${glyphFor(c.tone)} ${c.badge}</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">${c.desc}</p>
+        </li>
+      `).join('');
+    }
+
+    function updateAll() {
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.mode === currentMode));
+      });
+      renderKPIs();
+      renderBanner();
+      renderLayers();
+      renderProbes();
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentMode = btn.dataset.mode;
+        updateAll();
+        announce(`Switched to ${MODES[currentMode].label} profile`);
+      });
+    });
+
+    /* Accessible tabs: roving tabindex, Arrow/Home/End, hidden="until-found", beforematch */
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+
+    function selectTab(selectedTab, { focus = false } = {}) {
+      tabs.forEach((tab, idx) => {
+        const isSelected = tab === selectedTab;
+        tab.setAttribute('aria-selected', String(isSelected));
+        tab.tabIndex = isSelected ? 0 : -1;
+        panels[idx].hidden = isSelected ? false : 'until-found';
+      });
+      selectedTab.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+      if (focus) selectedTab.focus();
+    }
+
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener('click', () => selectTab(tab));
+      tab.addEventListener('keydown', (e) => {
+        let nextIdx = idx;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        else return;
+        e.preventDefault();
+        selectTab(tabs[nextIdx], { focus: true });
+      });
+    });
+
+    panels.forEach((panel, idx) => {
+      panel.addEventListener('beforematch', () => selectTab(tabs[idx]));
+    });
+
+    renderStaticTabs();
+    updateAll();
+  </script>
+</body>
+</html>

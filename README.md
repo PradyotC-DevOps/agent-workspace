@@ -125,7 +125,7 @@ flowchart TB
 - `memory/` — `sqlite-vec` schema and Python helper for prompt-chain checkpoints, token usage logs, LLM summaries, and RAG embeddings.
 - `tests/` — Unit tests for `memory/checkpoint_store.py` and container isolation smoke tests (`tests/test_container_isolation.py`).
 - `artifacts/` — Generated reports, exports, and saved outputs.
-- `html/` — Standalone HTML pages, dashboards, and previews.
+- `html/` — Standalone HTML pages, dashboards, and previews (including the interactive [isolation_explorer.html](html/isolation_explorer.html)).
 
 ## Quick Start
 
