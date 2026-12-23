@@ -1,0 +1,2 @@
+# Pin above 0.1.6: 0.1.6 ships a 32-bit vec0.so on linux/arm64 (ELFCLASS32 error)
+sqlite-vec>=0.1.7a1

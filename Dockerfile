@@ -13,14 +13,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     ca-certificates \
     jq \
+    ripgrep \
     sqlite3 \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
+RUN groupadd --gid 1000 vscode \
+    && useradd --uid 1000 --gid 1000 -m -s /bin/bash vscode
+
+COPY requirements.txt /tmp/requirements.txt
+
 RUN python3 -m venv /opt/venv \
     && pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir sqlite-vec
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm -f /tmp/requirements.txt
 
-RUN mkdir -p /workspace /data/memory
+RUN mkdir -p /workspace /data/memory \
+    && chown -R vscode:vscode /workspace /data/memory /opt/venv
 
+USER vscode
 WORKDIR /workspace

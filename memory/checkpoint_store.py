@@ -14,7 +14,7 @@ import sqlite_vec
 
 
 DEFAULT_DB_PATH = os.environ.get("AGENT_MEMORY_DB", "/data/memory/agent_memory.db")
-EMBED_DIM = 8  # Placeholder dimension for demo; swap to e.g. 384/768/1536 for real models.
+EMBED_DIM = int(os.environ.get("AGENT_EMBED_DIM", "8"))  # Swap to e.g. 384/768/1536 for real models.
 
 
 def serialize_f32(vector: list[float]) -> bytes:

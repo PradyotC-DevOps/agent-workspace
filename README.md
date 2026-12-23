@@ -39,7 +39,7 @@ docker compose stop
 colima stop
 ```
 
-> Avoid `docker compose down -v` — the `-v` flag deletes the `agent_memory` and `workspace_venv` volumes.
+> Avoid `docker compose down -v` — the `-v` flag deletes the `agent_memory` and `pip_cache` volumes.
 
 ## Isolation Rules
 
