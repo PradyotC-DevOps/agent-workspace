@@ -58,6 +58,57 @@ flowchart TB
 - **Source code (`virtiofs` -> `.:/workspace:cached`)**: Only `agent-workspace/` crosses from macOS into the microVM via `virtiofs`, then bind-mounts to `/workspace`. Edits sync live and stay Git-reversible, while `$HOME`, `~/.ssh`, and Keychain never leave macOS.
 - **SQLite & caches (native Linux named volumes)**: `agent_memory` (`/data/memory/agent_memory.db`) and `pip_cache` (`/home/vscode/.cache/pip`) live *inside* the VM's own Linux disk, avoiding `virtiofs` SQLite WAL locking/corruption issues and keeping I/O fast across container rebuilds.
 
+### VM vs Shared-Kernel Container vs microVM (Security Boundaries)
+
+```mermaid
+flowchart TB
+    subgraph C1["1. Shared-Kernel Container (Linux)"]
+        direction TB
+        C1_App["App + Container Userland (rootfs)"]
+        C1_Bound["- - - - SECURITY BOUNDARY: Namespaces / cgroups only - - - -"]
+        C1_RT["Container Runtime (runc / containerd)"]
+        C1_Kern["Host Linux Kernel (SHARED across all containers)"]
+        C1_HW["Hardware"]
+        C1_App --- C1_Bound --- C1_RT --- C1_Kern --- C1_HW
+    end
+
+    subgraph C2["2. Traditional Full VM"]
+        direction TB
+        C2_App["App + Full Guest OS Userland (daemons, GUI/tools)"]
+        C2_GKern["Dedicated Guest OS Kernel"]
+        C2_VHW["Virtualization Layer (full emulated hardware + BIOS)"]
+        C2_Bound["- - - - SECURITY BOUNDARY: Hypervisor (separate kernel) - - - -"]
+        C2_Hyp["Hypervisor (QEMU / VMware / Desktop VM)"]
+        C2_Host["Host OS"]
+        C2_HW["Hardware"]
+        C2_App --- C2_GKern --- C2_VHW --- C2_Bound --- C2_Hyp --- C2_Host --- C2_HW
+    end
+
+    subgraph C3["3. microVM + Container (USED HERE: Colima vz)"]
+        direction TB
+        C3_App["Agent / Code (non-root vscode, no-new-privileges, core=0)"]
+        C3_CBound["- - - - BOUNDARY 2: Container namespaces / cap_drop - - - -"]
+        C3_Eng["Docker Engine (inside microVM)"]
+        C3_GKern["Dedicated Minimal Linux Kernel (no GUI bloat)"]
+        C3_VBound["- - - - BOUNDARY 1: Apple vz Hypervisor (separate kernel) - - - -"]
+        C3_VZ["Virtualization Layer: Apple Virtualization.framework (vz)"]
+        C3_Host["Host OS: macOS (Apple Silicon)"]
+        C3_HW["Hardware (M1 Pro)"]
+        C3_App --- C3_CBound --- C3_Eng --- C3_GKern --- C3_VBound --- C3_VZ --- C3_Host --- C3_HW
+    end
+
+    style C1_Bound fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4
+    style C2_Bound fill:none,stroke:#dc2626,stroke-width:2px,stroke-dasharray:6 4
+    style C3_CBound fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4
+    style C3_VBound fill:none,stroke:#16a34a,stroke-width:2px,stroke-dasharray:6 4
+```
+
+| Model | Kernel Isolation | Overhead / Boot | Why / Why Not Here |
+| --- | --- | --- | --- |
+| **Shared-kernel container** | Shared host kernel (namespaces/cgroups only) | Lowest / instant | macOS has no native Linux kernel, and a kernel bug can affect the host |
+| **Traditional full VM** | Separate guest kernel + emulated devices | Highest / slower | Stronger isolation, but heavier RAM/CPU and extra background services |
+| **microVM (`Colima + vz`)** | **Separate minimal Linux kernel** + container boundary inside | Low / fast (`virtiofs`) | Gives **two stacked boundaries** (VM + container) with a lean `4 CPU / 6 GB` footprint |
+
 ## Layout
 
 - `compose.yaml` / `Dockerfile` / `requirements.txt` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
