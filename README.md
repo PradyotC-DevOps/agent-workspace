@@ -2,6 +2,53 @@
 
 Self-contained, isolated development workspace for Antigravity IDE projects on Apple Silicon (M1 Pro).
 
+## Architecture & Isolation Flow
+
+```mermaid
+flowchart TB
+    subgraph Host["macOS Host (Apple Silicon)"]
+        IDE["Antigravity IDE (Dev Container Client)"]
+        Compose["Docker Compose (compose.yaml)"]
+        DockerCLI["Docker CLI (same base binary)"]
+        Repo["agent-workspace/ (ONLY mounted folder)"]
+        Blocked["$HOME, ~/.ssh, Keychain (NEVER mounted)"]
+    end
+
+    subgraph Used["USED HERE: Colima vz Socket Path"]
+        ColimaSock["~/.colima/default/docker.sock"]
+        VM["Colima microVM (Apple vz + virtiofs | 4 CPU, 6 GB RAM)"]
+        Engine["Docker Engine inside vz VM"]
+        WS["workspace (non-root vscode, no-new-privileges, core=0)"]
+        OFF["sandbox-offline (no network, cap_drop ALL, 2 CPU / 2 GB)"]
+        DB[("agent_memory volume (sqlite-vec + WAL)")]
+        PIP[("pip_cache volume (/home/vscode/.cache/pip)")]
+    end
+
+    subgraph NotUsed["NOT USED: Default / Docker Desktop Path"]
+        DefaultSock["/var/run/docker.sock"]
+        VendorVM["Stock Docker Desktop VM (broader defaults, extra services)"]
+    end
+
+    IDE --> DockerCLI
+    Compose --> DockerCLI
+
+    DockerCLI -->|"active colima context"| ColimaSock
+    ColimaSock --> VM --> Engine
+    Engine --> WS
+    Engine -.->|"make sandbox-offline"| OFF
+    Repo -->|"bind mount /workspace"| WS
+    WS --> DB
+    WS --> PIP
+
+    DockerCLI -.->|"ignored"| DefaultSock
+    DefaultSock --> VendorVM
+```
+
+**Why Colima `vz` socket changes the boundary:**
+- **Socket pinning**: Antigravity attaches directly to `~/.colima/default/docker.sock` (`colima` context), never falling back to `/var/run/docker.sock`.
+- **Tighter VM boundary**: Colima runs a minimal Linux microVM via Apple's `Virtualization.framework` (`vz`) with an explicit `4 CPU / 6 GB RAM` cap and fast `virtiofs` mount scoped strictly to `agent-workspace/`.
+- **No hidden defaults**: Stock Docker Desktop brings extra background services and broader default file-sharing rules; bypassing it keeps the sandbox auditable, lightweight, and 100% open-source.
+
 ## Layout
 
 - `compose.yaml` / `Dockerfile` / `requirements.txt` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
