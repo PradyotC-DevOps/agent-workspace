@@ -29,6 +29,7 @@ def connect(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
     conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
     return conn
 
 
@@ -80,6 +81,7 @@ def record_checkpoint(
     step_index: int,
     step_name: str,
     status: str,
+    goal: str | None = None,
     summary: str = "",
     payload: dict | None = None,
     prompt_tokens: int = 0,
@@ -92,7 +94,7 @@ def record_checkpoint(
         VALUES (?, ?, 'running', ?, ?)
         ON CONFLICT(run_id) DO UPDATE SET updated_at = excluded.updated_at
         """,
-        (run_id, step_name, now, now),
+        (run_id, goal or step_name, now, now),
     )
     cur = conn.execute(
         """
@@ -139,16 +141,16 @@ def add_memory(
     source: str = "summary",
 ) -> int:
     now = time.time()
-    cur = conn.execute(
-        "INSERT INTO memory_docs (run_id, source, content, created_at) VALUES (?, ?, ?, ?)",
-        (run_id, source, content, now),
-    )
-    doc_id = int(cur.lastrowid)
-    conn.execute(
-        "INSERT INTO memory_vectors (rowid, embedding) VALUES (?, ?)",
-        (doc_id, serialize_f32(embedding)),
-    )
-    conn.commit()
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO memory_docs (run_id, source, content, created_at) VALUES (?, ?, ?, ?)",
+            (run_id, source, content, now),
+        )
+        doc_id = int(cur.lastrowid)
+        conn.execute(
+            "INSERT INTO memory_vectors (rowid, embedding) VALUES (?, ?)",
+            (doc_id, serialize_f32(embedding)),
+        )
     return doc_id
 
 

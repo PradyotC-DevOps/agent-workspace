@@ -8,6 +8,10 @@ services:
     stdin_open: true
     tty: true
     command: sleep infinity
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      core: 0
     environment:
       - AGENT_MEMORY_DB=/data/memory/agent_memory.db
       - ARTIFACTS_DIR=/workspace/artifacts
@@ -17,9 +21,9 @@ services:
       - .:/workspace:cached
       # Named Linux volume for reliable SQLite locking and persistence
       - agent_memory:/data/memory
-      # Keep Python/Node caches off virtiofs for faster I/O
-      - workspace_venv:/opt/venv
+      # Keep pip cache off virtiofs without shadowing /opt/venv from the image
+      - pip_cache:/root/.cache/pip
 
 volumes:
   agent_memory:
-  workspace_venv:
+  pip_cache:

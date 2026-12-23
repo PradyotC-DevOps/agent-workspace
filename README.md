@@ -6,6 +6,7 @@ Self-contained, isolated development workspace for Antigravity IDE projects on A
 
 - `compose.yaml` / `Dockerfile` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
 - `devbox.json` — Optional reproducible Nix environment via Devbox.
+- `.devcontainer/` — Dev Container config attaching Antigravity IDE inside the container.
 - `.vscode/` — Workspace editor settings and recommended extensions.
 - `.agents/skills/` — Antigravity-discovered skills (see [workspace-ops](.agents/skills/workspace-ops/SKILL.md)).
 - `memory/` — `sqlite-vec` schema and Python helper for prompt-chain checkpoints, token usage logs, LLM summaries, and RAG embeddings.

@@ -5,5 +5,14 @@
   },
   "editor.formatOnSave": true,
   "terminal.integrated.cwd": "${workspaceFolder}",
-  "dev.containers.dockerSocketPath": "${env:HOME}/.colima/default/docker.sock"
+  "dev.containers.dockerSocketPath": "${env:HOME}/.colima/default/docker.sock",
+  "workbench.colorTheme": "Default Dark Modern",
+  "workbench.startupEditor": "none",
+  "workbench.sideBar.location": "left",
+  "workbench.panel.defaultLocation": "bottom",
+  "editor.fontSize": 13,
+  "editor.lineHeight": 1.5,
+  "editor.wordWrap": "on",
+  "editor.minimap.enabled": false,
+  "terminal.integrated.fontSize": 12
 }
