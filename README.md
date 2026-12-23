@@ -10,23 +10,24 @@ flowchart TB
         IDE["Antigravity IDE (Dev Container Client)"]
         Compose["Docker Compose (compose.yaml)"]
         DockerCLI["Docker CLI (same base binary)"]
-        Repo["agent-workspace/ (ONLY mounted folder)"]
-        Blocked["$HOME, ~/.ssh, Keychain (NEVER mounted)"]
+        Repo["agent-workspace/ (host project folder)"]
+        Blocked["$HOME, ~/.ssh, Keychain (never shared)"]
     end
 
-    subgraph Used["USED HERE: Colima vz Socket Path"]
+    subgraph Used["USED HERE: Colima vz microVM Path"]
         ColimaSock["~/.colima/default/docker.sock"]
-        VM["Colima microVM (Apple vz + virtiofs | 4 CPU, 6 GB RAM)"]
-        Engine["Docker Engine inside vz VM"]
+        VM["Colima microVM: Apple vz (4 CPU / 6 GB cap, fast boot, no GUI bloat)"]
+        MountGate["virtiofs share (scoped strictly to agent-workspace/)"]
+        Engine["Docker Engine inside vz microVM"]
         WS["workspace (non-root vscode, no-new-privileges, core=0)"]
-        OFF["sandbox-offline (no network, cap_drop ALL, 2 CPU / 2 GB)"]
-        DB[("agent_memory volume (sqlite-vec + WAL)")]
-        PIP[("pip_cache volume (/home/vscode/.cache/pip)")]
+        OFF["sandbox-offline (network_mode: none, cap_drop ALL, 2 CPU / 2 GB)"]
+        DB[("agent_memory volume (native Linux FS, safe SQLite WAL)")]
+        PIP[("pip_cache volume (native Linux FS, fast cache I/O)")]
     end
 
-    subgraph NotUsed["NOT USED: Default / Docker Desktop Path"]
+    subgraph NotUsed["NOT USED: Default / Docker Desktop VM Path"]
         DefaultSock["/var/run/docker.sock"]
-        VendorVM["Stock Docker Desktop VM (broader defaults, extra services)"]
+        VendorVM["Full Stock VM (heavier footprint, bundled GUI/services, broader defaults)"]
     end
 
     IDE --> DockerCLI
@@ -36,7 +37,11 @@ flowchart TB
     ColimaSock --> VM --> Engine
     Engine --> WS
     Engine -.->|"make sandbox-offline"| OFF
-    Repo -->|"bind mount /workspace"| WS
+
+    Repo -->|"1. host -> VM (virtiofs)"| MountGate
+    MountGate -->|"2. VM -> container (.:/workspace:cached)"| WS
+    Blocked -.->|"blocked (not shared)"| MountGate
+
     WS --> DB
     WS --> PIP
 
@@ -44,10 +49,14 @@ flowchart TB
     DefaultSock --> VendorVM
 ```
 
-**Why Colima `vz` socket changes the boundary:**
-- **Socket pinning**: Antigravity attaches directly to `~/.colima/default/docker.sock` (`colima` context), never falling back to `/var/run/docker.sock`.
-- **Tighter VM boundary**: Colima runs a minimal Linux microVM via Apple's `Virtualization.framework` (`vz`) with an explicit `4 CPU / 6 GB RAM` cap and fast `virtiofs` mount scoped strictly to `agent-workspace/`.
-- **No hidden defaults**: Stock Docker Desktop brings extra background services and broader default file-sharing rules; bypassing it keeps the sandbox auditable, lightweight, and 100% open-source.
+**Why microVM (`vz`) instead of a heavier stock VM:**
+- **Smaller attack & resource surface**: Colima boots a minimal Linux microVM via Apple's native `Virtualization.framework` (`vz`) with an explicit `4 CPU / 6 GB RAM` cap and zero bundled GUI/background daemons.
+- **Explicit socket pinning**: The same `Docker CLI` used by both Antigravity IDE and Docker Compose routes to `~/.colima/default/docker.sock` (`colima` context) instead of `/var/run/docker.sock`.
+- **Open-source & auditable**: No hidden vendor defaults or broader automatic file-sharing rules.
+
+**Why and how files are mounted:**
+- **Source code (`virtiofs` -> `.:/workspace:cached`)**: Only `agent-workspace/` crosses from macOS into the microVM via `virtiofs`, then bind-mounts to `/workspace`. Edits sync live and stay Git-reversible, while `$HOME`, `~/.ssh`, and Keychain never leave macOS.
+- **SQLite & caches (native Linux named volumes)**: `agent_memory` (`/data/memory/agent_memory.db`) and `pip_cache` (`/home/vscode/.cache/pip`) live *inside* the VM's own Linux disk, avoiding `virtiofs` SQLite WAL locking/corruption issues and keeping I/O fast across container rebuilds.
 
 ## Layout
 
