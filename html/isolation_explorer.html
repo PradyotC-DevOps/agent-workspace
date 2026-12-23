@@ -273,12 +273,12 @@
           <h1 id="main-heading" tabindex="-1" class="text-lg sm:text-xl font-semibold tracking-tight">
             Agent Workspace Isolation Explorer
           </h1>
-          <span class="badge-pass text-xs font-mono px-2 py-0.5 rounded-full">
-            <span aria-hidden="true">✓</span> commit 164d35f
+          <span class="badge-warn text-xs font-mono px-2 py-0.5 rounded-full">
+            <span aria-hidden="true">⚠</span> Static snapshot · 2026-12-23
           </span>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Interactive model of the two stacked security boundaries (Colima <code class="font-mono text-[var(--code-foreground)]">vz</code> microVM + Docker container) verified on Apple Silicon.
+          Static snapshot of the two stacked security boundaries (Colima <code class="font-mono text-[var(--code-foreground)]">vz</code> lightweight VM + Docker container) verified on Apple Silicon. Results below are hardcoded from the <code class="font-mono text-[var(--code-foreground)]">2026-12-23</code> run (commit <code class="font-mono text-[var(--code-foreground)]">164d35f</code>), not live telemetry.
         </p>
       </div>
 
@@ -379,6 +379,9 @@ make test
 make test-isolation</pre>
               <p class="text-xs text-[var(--muted-foreground)]">
                 To also lock down Boundary 1 (Colima VM), configure explicit <code class="font-mono text-[var(--code-foreground)]">mounts:</code> in <code class="font-mono text-[var(--code-foreground)]">~/.colima/default/colima.yaml</code> pointing only at <code class="font-mono text-[var(--code-foreground)]">agent-workspace/</code> instead of the default <code class="font-mono text-[var(--code-foreground)]">mounts: []</code>.
+              </p>
+              <p class="text-xs text-[var(--muted-foreground)]">
+                Note: This page is a static snapshot and loads Tailwind CSS from <code class="font-mono text-[var(--code-foreground)]">https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js</code> (requires internet access for styling; not fully offline-standalone).
               </p>
             </div>
           </div>

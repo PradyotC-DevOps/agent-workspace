@@ -3,9 +3,12 @@
 BACKUP_FILE ?= /workspace/artifacts/agent_memory_backup.db
 
 init:
-	colima start --vm-type vz --mount-type virtiofs --cpu 4 --memory 6 --disk 40 || true
+	@if colima status >/dev/null 2>&1; then \
+		echo "Colima is already running (verify mounts with: colima list)"; \
+	else \
+		colima start --vm-type vz --mount-type virtiofs --mount "$$PWD:w" --cpu 4 --memory 6 --disk 40; \
+	fi
 	docker compose up -d --build
-	docker compose exec -u root workspace chown -R vscode:vscode /data/memory
 	docker compose exec workspace python3 memory/checkpoint_store.py --demo
 
 up:

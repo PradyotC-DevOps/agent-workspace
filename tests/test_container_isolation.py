@@ -5,7 +5,7 @@ Run inside the workspace or sandbox-offline container via:
 
 Skips gracefully when executed on a host OS unless
 REQUIRE_CONTAINER_ISOLATION=1 is set. Set EXPECT_OFFLINE=1 to also assert
-network isolation and dropped Linux capabilities (sandbox-offline profile).
+network isolation and full read-only repo mount (sandbox-offline profile).
 """
 
 from __future__ import annotations
@@ -21,6 +21,22 @@ from pathlib import Path
 
 def _in_container() -> bool:
     return Path("/.dockerenv").exists() or os.environ.get("REQUIRE_CONTAINER_ISOLATION") == "1"
+
+
+def _mount_options(target: str) -> set[str]:
+    """Return mount options for the most specific mountpoint covering target."""
+    best_mount = ""
+    best_opts: set[str] = set()
+    for line in Path("/proc/mounts").read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        mountpoint = parts[1].replace("\\040", " ")
+        if target == mountpoint or target.startswith(mountpoint.rstrip("/") + "/"):
+            if len(mountpoint) >= len(best_mount):
+                best_mount = mountpoint
+                best_opts = set(parts[3].split(","))
+    return best_opts
 
 
 @unittest.skipUnless(_in_container(), "Run inside container (or set REQUIRE_CONTAINER_ISOLATION=1)")
@@ -63,6 +79,10 @@ class ContainerIsolationTests(unittest.TestCase):
         status = Path("/proc/self/status").read_text(encoding="utf-8")
         self.assertIn("NoNewPrivs:\t1", status)
 
+    def test_capabilities_dropped(self) -> None:
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        self.assertIn("CapEff:\t0000000000000000", status)
+
     def test_core_dumps_disabled(self) -> None:
         res = subprocess.run(["bash", "-c", "ulimit -c"], capture_output=True, text=True, check=True)
         self.assertEqual(res.stdout.strip(), "0")
@@ -74,10 +94,23 @@ class ContainerIsolationTests(unittest.TestCase):
         self.assertNotIn("Library", entries)
         self.assertNotIn("Desktop", entries)
 
+    def test_host_execution_surfaces_read_only(self) -> None:
+        protected = [
+            "/workspace/Makefile",
+            "/workspace/compose.yaml",
+            "/workspace/.devcontainer",
+            "/workspace/.vscode",
+            "/workspace/.git/hooks",
+            "/workspace/.git/config",
+        ]
+        for target in protected:
+            opts = _mount_options(target)
+            self.assertIn("ro", opts, f"Expected read-only mount for {target}, got options: {opts}")
+
     @unittest.skipUnless(os.environ.get("EXPECT_OFFLINE") == "1", "Set EXPECT_OFFLINE=1 for sandbox-offline checks")
-    def test_offline_capabilities_dropped(self) -> None:
-        status = Path("/proc/self/status").read_text(encoding="utf-8")
-        self.assertIn("CapEff:\t0000000000000000", status)
+    def test_offline_repo_mount_read_only(self) -> None:
+        opts = _mount_options("/workspace")
+        self.assertIn("ro", opts, f"Expected /workspace to be read-only in sandbox-offline, got: {opts}")
 
     @unittest.skipUnless(os.environ.get("EXPECT_OFFLINE") == "1", "Set EXPECT_OFFLINE=1 for sandbox-offline checks")
     def test_offline_outbound_network_blocked(self) -> None:

@@ -8,6 +8,10 @@ services:
     stdin_open: true
     tty: true
     command: sleep infinity
+    cap_drop:
+      - ALL
+    cpus: 4
+    mem_limit: 4g
     security_opt:
       - no-new-privileges:true
     ulimits:
@@ -19,6 +23,13 @@ services:
     volumes:
       # Scoped mount: ONLY this project folder (never $HOME)
       - .:/workspace:cached
+      # Protect host-executed config and Git hooks from container tampering
+      - ./Makefile:/workspace/Makefile:ro
+      - ./compose.yaml:/workspace/compose.yaml:ro
+      - ./.devcontainer:/workspace/.devcontainer:ro
+      - ./.vscode:/workspace/.vscode:ro
+      - ./.git/hooks:/workspace/.git/hooks:ro
+      - ./.git/config:/workspace/.git/config:ro
       # Named Linux volume for reliable SQLite locking and persistence
       - agent_memory:/data/memory
       # Keep pip cache off virtiofs without shadowing /opt/venv from the image
@@ -47,12 +58,13 @@ services:
       - ARTIFACTS_DIR=/workspace/artifacts
       - HTML_DIR=/workspace/html
     volumes:
-      # Scoped mount: ONLY this project folder (never $HOME)
-      # Note: kept writable so offline tests can emit artifacts; append :ro for strict read-only runs
-      - .:/workspace:cached
+      # Read-only repo mount prevents untrusted offline code from modifying source, configs, or git hooks
+      - .:/workspace:ro
+      # Explicit writable output directories only (no shared pip_cache to prevent cache poisoning)
+      - ./artifacts:/workspace/artifacts:cached
+      - ./html:/workspace/html:cached
       # Separate named volume so untrusted offline runs cannot corrupt live agent_memory.db
       - agent_memory_offline:/data/memory
-      - pip_cache:/home/vscode/.cache/pip
 
 volumes:
   agent_memory:
