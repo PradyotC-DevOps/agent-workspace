@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Workspace</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 2rem auto; max-width: 720px; line-height: 1.5; color: #1f2937; padding: 0 1rem; }
+      code { background: #f3f4f6; padding: 0.15rem 0.35rem; border-radius: 4px; }
+      .card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Agent Workspace</h1>
+    <p>Isolated workspace running inside Colima (<code>vz</code>) + Docker with <code>sqlite-vec</code> local memory.</p>
+    <div class="card">
+      <strong>Folders</strong>
+      <ul>
+        <li><code>artifacts/</code> — generated reports &amp; saved outputs</li>
+        <li><code>html/</code> — standalone HTML pages &amp; dashboards</li>
+        <li><code>memory/</code> — <code>sqlite-vec</code> checkpoint &amp; token tracking store</li>
+        <li><code>.agents/skills/</code> — Antigravity-discovered skills</li>
+      </ul>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.14.0/.schema/devbox.schema.json",
+  "packages": [
+    "python@3.12",
+    "git@latest",
+    "jq@latest",
+    "sqlite@latest",
+    "ripgrep@latest"
+  ],
+  "shell": {
+    "init_hook": [
+      "echo 'agent-workspace devbox shell ready'"
+    ],
+    "scripts": {
+      "test-memory": [
+        "python3 memory/checkpoint_store.py --demo"
+      ]
+    }
+  }
+}

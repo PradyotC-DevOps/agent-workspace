@@ -1,0 +1,13 @@
+# Workspace `.gitignore`
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+.devbox/

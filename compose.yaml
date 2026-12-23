@@ -1,0 +1,25 @@
+services:
+  workspace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent-workspace
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    environment:
+      - AGENT_MEMORY_DB=/data/memory/agent_memory.db
+      - ARTIFACTS_DIR=/workspace/artifacts
+      - HTML_DIR=/workspace/html
+    volumes:
+      # Scoped mount: ONLY this project folder (never $HOME)
+      - .:/workspace:cached
+      # Named Linux volume for reliable SQLite locking and persistence
+      - agent_memory:/data/memory
+      # Keep Python/Node caches off virtiofs for faster I/O
+      - workspace_venv:/opt/venv
+
+volumes:
+  agent_memory:
+  workspace_venv:

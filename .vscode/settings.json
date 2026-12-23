@@ -1,0 +1,9 @@
+{
+  "files.exclude": {
+    "**/__pycache__": true,
+    ".devbox": true
+  },
+  "editor.formatOnSave": true,
+  "terminal.integrated.cwd": "${workspaceFolder}",
+  "python.defaultInterpreterPath": "/opt/venv/bin/python"
+}
