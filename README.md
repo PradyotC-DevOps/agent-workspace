@@ -7,8 +7,7 @@ Self-contained, isolated development workspace for Antigravity IDE projects on A
 - `compose.yaml` / `Dockerfile` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
 - `devbox.json` — Optional reproducible Nix environment via Devbox.
 - `.vscode/` — Workspace editor settings and recommended extensions.
-- `.agents/skills/` — Antigravity-discovered skills (`SKILL.md`).
-- `skills.md` — Quick human-readable index of workspace skills and conventions.
+- `.agents/skills/` — Antigravity-discovered skills (see [workspace-ops](.agents/skills/workspace-ops/SKILL.md)).
 - `memory/` — `sqlite-vec` schema and Python helper for prompt-chain checkpoints, token usage logs, LLM summaries, and RAG embeddings.
 - `artifacts/` — Generated reports, exports, and saved outputs.
 - `html/` — Standalone HTML pages, dashboards, and previews.
@@ -28,6 +27,18 @@ docker compose exec workspace python3 memory/checkpoint_store.py --demo
 # 4. Open a shell inside the isolated workspace
 docker compose exec workspace bash
 ```
+
+## Shutting Down
+
+```bash
+# 1. Stop the workspace container cleanly (preserves named volumes)
+docker compose stop
+
+# 2. Stop the Colima microVM (frees RAM & CPU on macOS)
+colima stop
+```
+
+> Avoid `docker compose down -v` — the `-v` flag deletes the `agent_memory` and `workspace_venv` volumes.
 
 ## Isolation Rules
 
