@@ -28,8 +28,8 @@ RUN python3 -m venv /opt/venv \
     && pip install --no-cache-dir -r /tmp/requirements.txt \
     && rm -f /tmp/requirements.txt
 
-RUN mkdir -p /workspace /data/memory \
-    && chown -R vscode:vscode /workspace /data/memory /opt/venv
+RUN mkdir -p /workspace /data/memory /home/vscode/.cache/pip \
+    && chown -R vscode:vscode /workspace /data/memory /opt/venv /home/vscode/.cache
 
 USER vscode
 WORKDIR /workspace

@@ -22,7 +22,7 @@ services:
       # Named Linux volume for reliable SQLite locking and persistence
       - agent_memory:/data/memory
       # Keep pip cache off virtiofs without shadowing /opt/venv from the image
-      - pip_cache:/root/.cache/pip
+      - pip_cache:/home/vscode/.cache/pip
 
 volumes:
   agent_memory:
