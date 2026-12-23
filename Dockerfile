@@ -28,8 +28,8 @@ RUN python3 -m venv /opt/venv \
     && pip install --no-cache-dir -r /tmp/requirements.txt \
     && rm -f /tmp/requirements.txt
 
-RUN mkdir -p /workspace /data/memory /home/vscode/.cache/pip \
-    && chown -R vscode:vscode /workspace /data/memory /opt/venv /home/vscode/.cache \
+RUN mkdir -p /workspace /data/memory /out/artifacts /out/html /home/vscode/.cache/pip \
+    && chown -R vscode:vscode /workspace /data/memory /out /opt/venv /home/vscode/.cache \
     && printf 'export VIRTUAL_ENV=/opt/venv\nexport PATH="/opt/venv/bin:$PATH"\n' > /etc/profile.d/venv.sh
 
 USER vscode

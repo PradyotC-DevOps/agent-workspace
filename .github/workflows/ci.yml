@@ -27,13 +27,15 @@ jobs:
       - name: Run host unit tests
         run: python3 -m unittest tests/test_checkpoint_store.py -v
 
-      - name: Build and start workspace container
-        run: docker compose up -d --build
+      - name: Build, start, and seed workspace named volume
+        run: |
+          docker compose up -d --build
+          docker compose exec workspace git -c safe.directory=/host-repo -c safe.directory=/host-repo/.git clone /host-repo /workspace
 
       - name: Run unit and isolation tests inside workspace container
         run: |
           docker compose exec workspace python3 -m unittest tests/test_checkpoint_store.py -v
-          docker compose exec -e REQUIRE_CONTAINER_ISOLATION=1 workspace python3 -m unittest tests/test_container_isolation.py -v
+          docker compose exec -e REQUIRE_CONTAINER_ISOLATION=1 -e EXPECT_HOST_REPO_RO=1 workspace python3 -m unittest tests/test_container_isolation.py -v
 
       - name: Run isolation tests inside sandbox-offline container
         run: |

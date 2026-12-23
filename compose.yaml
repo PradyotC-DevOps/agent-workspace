@@ -21,15 +21,10 @@ services:
       - ARTIFACTS_DIR=/workspace/artifacts
       - HTML_DIR=/workspace/html
     volumes:
-      # Scoped mount: ONLY this project folder (never $HOME)
-      - .:/workspace:cached
-      # Protect host-executed config and Git hooks from container tampering
-      - ./Makefile:/workspace/Makefile:ro
-      - ./compose.yaml:/workspace/compose.yaml:ro
-      - ./.devcontainer:/workspace/.devcontainer:ro
-      - ./.vscode:/workspace/.vscode:ro
-      - ./.git/hooks:/workspace/.git/hooks:ro
-      - ./.git/config:/workspace/.git/config:ro
+      # Isolated agent working clone on a native Linux volume (NO writable host bind-mount)
+      - agent_work:/workspace
+      # Read-only seed view of the host repo (used by make sync-in; agent cannot modify host repo)
+      - .:/host-repo:ro
       # Named Linux volume for reliable SQLite locking and persistence
       - agent_memory:/data/memory
       # Keep pip cache off virtiofs without shadowing /opt/venv from the image
@@ -55,18 +50,19 @@ services:
       core: 0
     environment:
       - AGENT_MEMORY_DB=/data/memory/agent_memory.db
-      - ARTIFACTS_DIR=/workspace/artifacts
-      - HTML_DIR=/workspace/html
+      - ARTIFACTS_DIR=/out/artifacts
+      - HTML_DIR=/out/html
     volumes:
-      # Read-only repo mount prevents untrusted offline code from modifying source, configs, or git hooks
+      # Fully read-only repo mount: zero writable host mounts in offline mode
       - .:/workspace:ro
-      # Explicit writable output directories only (no shared pip_cache to prevent cache poisoning)
-      - ./artifacts:/workspace/artifacts:cached
-      - ./html:/workspace/html:cached
+      # Isolated writable output volume (no shared pip_cache to prevent cache poisoning)
+      - agent_offline_out:/out
       # Separate named volume so untrusted offline runs cannot corrupt live agent_memory.db
       - agent_memory_offline:/data/memory
 
 volumes:
+  agent_work:
   agent_memory:
   agent_memory_offline:
+  agent_offline_out:
   pip_cache:

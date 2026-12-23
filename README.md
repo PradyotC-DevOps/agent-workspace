@@ -17,18 +17,15 @@ flowchart TB
     subgraph Used["USED HERE: Colima vz Lightweight VM Path"]
         ColimaSock["~/.colima/default/docker.sock"]
         VM["Colima lightweight VM: Apple vz (4 CPU / 6 GB cap, no GUI bloat)"]
-        MountGate["virtiofs share (make init passes --mount $PWD:w)"]
+        MountGate["virtiofs share (make init passes --mount $PWD:w & fails loudly on $HOME)"]
         Engine["Docker Engine inside vz VM"]
-        WS["workspace (non-root vscode, cap_drop ALL, no-new-privileges, 4 CPU / 4 GB, :ro host configs)"]
-        OFF["sandbox-offline (network_mode: none, cap_drop ALL, 2 CPU / 2 GB, :ro repo, no pip_cache)"]
+        WS["workspace (non-root vscode, cap_drop ALL, no-new-privileges, 4 CPU / 4 GB)"]
+        WORK[("agent_work volume (/workspace, isolated Linux git clone)")]
+        OFF["sandbox-offline (network_mode: none, cap_drop ALL, 2 CPU / 2 GB, :ro repo)"]
         DB[("agent_memory volume (native Linux FS, safe SQLite WAL)")]
         DBOFF[("agent_memory_offline volume (isolated offline DB)")]
+        OFFOUT[("agent_offline_out volume (/out, no writable host mount)")]
         PIP[("pip_cache volume (workspace only, never shared offline)")]
-    end
-
-    subgraph NotUsed["NOT USED: Default / Docker Desktop VM Path"]
-        DefaultSock["/var/run/docker.sock"]
-        VendorVM["Full Stock VM (heavier footprint, bundled GUI/services, broader defaults)"]
     end
 
     IDE --> DockerCLI
@@ -40,151 +37,105 @@ flowchart TB
     Engine -.->|"make sandbox-offline"| OFF
 
     Repo -->|"1. host -> VM (virtiofs)"| MountGate
-    MountGate -->|"2. VM -> container (.:/workspace + :ro overlays)"| WS
+    MountGate -->|"2a. VM -> workspace (/host-repo:ro seed only)"| WS
+    MountGate -->|"2b. VM -> offline (/workspace:ro)"| OFF
     Blocked -.->|"blocked by VM --mount & container bind-mount"| WS
 
+    WS --> WORK
     WS --> DB
     WS --> PIP
     OFF --> DBOFF
-
-    DockerCLI -.->|"ignored"| DefaultSock
-    DefaultSock --> VendorVM
+    OFF --> OFFOUT
 ```
 
-**Why a lightweight VM (`vz`) instead of a heavier stock VM:**
-- **Smaller attack & resource surface**: Colima boots a minimal Linux VM via Apple's native `Virtualization.framework` (`vz`) with an explicit `4 CPU / 6 GB RAM` cap and zero bundled GUI/background daemons (note: this is a lightweight VM, not a Firecracker-style microVM).
-- **Explicit socket pinning**: The same `Docker CLI` used by both Antigravity IDE and Docker Compose routes to `~/.colima/default/docker.sock` (`colima` context) instead of `/var/run/docker.sock`.
-- **Open-source & auditable**: No hidden vendor defaults or broader automatic file-sharing rules.
+## Bypasses Found & Fixed
 
-**Why and how files are mounted:**
-- **VM layer (`make init` passes `--mount "$PWD:w"`)**: Restricts Colima's `virtiofs` share to this project directory only instead of Colima's default `mounts: []` (which exposes `$HOME` as writable inside the VM). If you already have an existing Colima VM created with default mounts, recreate it or set explicit `mounts:` in `~/.colima/default/colima.yaml`.
-- **Host-execution protections (`:ro` overlays)**: In `workspace`, `Makefile`, `compose.yaml`, `.devcontainer/`, `.vscode/`, `.git/hooks/`, and `.git/config` are mounted read-only so an agent cannot plant a Git hook or alter Compose/Make configs that execute on macOS later.
-- **Offline mode (`sandbox-offline`)**: Mounts `.:/workspace:ro` with explicit writable mounts only on `artifacts/` and `html/`, uses a separate `agent_memory_offline` volume, and does **not** mount `pip_cache` (preventing cache poisoning between untrusted offline runs and the networked container).
-- **SQLite & caches (native Linux named volumes)**: `agent_memory`, `agent_memory_offline`, and `pip_cache` live *inside* the VM's Linux disk to avoid `virtiofs` SQLite WAL locking/corruption issues.
+During iterative security review, **file-by-file `:ro` overlays** on a writable host bind-mount proved bypassable ("whack-a-mole"). Each bypass below was eliminated by design and covered by automated regression tests in [tests/test_container_isolation.py](tests/test_container_isolation.py):
 
-### Threat Model
+| Bypass Found | Why `:ro` Overlays Failed | How It Is Fixed Now | Regression Test |
+| --- | --- | --- | --- |
+| **`compose.override.yaml`** | Plain `docker compose up` auto-merges untracked override files created inside a writable repo mount. | **No writable host bind-mount.** `workspace` runs on a named Linux volume (`agent_work:/workspace`), and the host repo is mounted `/host-repo:ro`. | `test_host_repo_blocks_all_escape_bypasses` / `test_offline_repo_blocks_all_escape_bypasses` |
+| **`GNUmakefile`** | GNU Make prefers `GNUmakefile` over `Makefile`, hijacking your next `make` on macOS. | Same fix: agent cannot create files in the host repo at all. | Same regression tests (`EROFS` asserted) |
+| **Renaming `.git`** | Moving a writable parent `.git` directory aside lets an attacker recreate `.git/hooks/` despite `:ro` sub-mounts inside `.git`. | Same fix: `/host-repo` (and offline `/workspace`) are read-only at the root mountpoint. | Same regression tests (`os.rename` asserts `EROFS`) |
+| **Writable `Dockerfile` / `requirements.txt`** | Modifying build inputs injects arbitrary root commands into the next image build. | Same fix: build inputs on the host cannot be modified from either container. | Same regression tests (`EROFS` asserted) |
+| **Existing Colima VM keeping `$HOME`** | Earlier `make init` only printed a warning when a VM already existed with default `mounts: []`. | `make check-colima-mounts` (called by `make init`) **fails loudly** if `~/.colima/default/colima.yaml` exposes `$HOME`. | Verified in `Makefile` (`check-colima-mounts`) |
+| **Shared `pip_cache` in `sandbox-offline`** | Untrusted offline code could poison wheels/cache later used by the networked container. | Removed `pip_cache` from `sandbox-offline`; offline outputs go to `agent_offline_out:/out`. | Verified in `compose.yaml` |
+
+## Safe Host Review Workflow (`sync-in` -> work -> `fetch-agent`)
+
+Because `workspace` has **no writable host bind-mount**, changes move across the boundary explicitly through Git bundles (which cannot carry `.git/hooks` or untracked `compose.override.yaml` / `GNUmakefile` files):
+
+```bash
+# 1. Start Colima (scoped to $PWD, fails loudly on broad mounts), build, and seed agent_work
+make init
+
+# 2. Agent edits and commits freely inside /workspace (fast native Linux volume)
+make shell
+
+# 3. Pull agent commits back to macOS into a dedicated review branch (does NOT touch main)
+make fetch-agent
+git diff main...agent/review
+
+# 4. Only merge after reviewing every changed file (including Makefile, compose.yaml, Dockerfile)
+git merge agent/review
+```
+
+## Threat Model
 
 | Protects against | Does NOT protect against |
 | --- | --- |
 | Direct container reads/writes of `$HOME`, `~/.ssh`, Keychains, and `/var/run/docker.sock` | Linux kernel or `vz` hypervisor escape vulnerabilities |
+| Silent host execution via `compose.override.yaml`, `GNUmakefile`, `.git` rename/hooks, or tampered `Dockerfile`/`requirements.txt` (via named-volume clone + `:ro` host seed) | Malicious changes you **manually approve and merge** from `agent/review` without reading the diff |
 | Privilege escalation inside the container (`vscode` UID 1000, `cap_drop: ALL`, `no-new-privileges`, `core=0`) | Data exfiltration over allowed outbound network in `workspace` (no egress proxy/allowlist by default) |
-| Silent host execution via tampered `.git/hooks/`, `.git/config`, `Makefile`, `compose.yaml`, `.devcontainer/`, or `.vscode/` | Malicious edits to regular source files/scripts that you later run on the host without reviewing |
-| `pip_cache` poisoning or live DB corruption from `sandbox-offline` | Prompt injection acting within the permissions of an API token you intentionally pass via `-e` |
+| `pip_cache` poisoning, live DB corruption, or host file writes from `sandbox-offline` | Prompt injection acting within the permissions of an API token you intentionally pass via `-e` |
 | Runaway container CPU/RAM usage (`4 CPU / 4 GB` in `workspace`, `2 CPU / 2 GB` in `sandbox-offline`) | Full multi-tenant / hostile malware sandboxing (use dedicated throwaway VMs for that) |
 
-### VM vs Shared-Kernel Container vs Lightweight VM (Security Boundaries)
-
-```mermaid
-flowchart TB
-    subgraph C1["1. Shared-Kernel Container (Linux)"]
-        direction TB
-        C1_App["App + Container Userland (rootfs)"]
-        C1_Bound["- - - - SECURITY BOUNDARY: Namespaces / cgroups only - - - -"]
-        C1_RT["Container Runtime (runc / containerd)"]
-        C1_Kern["Host Linux Kernel (SHARED across all containers)"]
-        C1_HW["Hardware"]
-        C1_App --- C1_Bound --- C1_RT --- C1_Kern --- C1_HW
-    end
-
-    subgraph C2["2. Traditional Full VM"]
-        direction TB
-        C2_App["App + Full Guest OS Userland (daemons, GUI/tools)"]
-        C2_GKern["Dedicated Guest OS Kernel"]
-        C2_VHW["Virtualization Layer (full emulated hardware + BIOS)"]
-        C2_Bound["- - - - SECURITY BOUNDARY: Hypervisor (separate kernel) - - - -"]
-        C2_Hyp["Hypervisor (QEMU / VMware / Desktop VM)"]
-        C2_Host["Host OS"]
-        C2_HW["Hardware"]
-        C2_App --- C2_GKern --- C2_VHW --- C2_Bound --- C2_Hyp --- C2_Host --- C2_HW
-    end
-
-    subgraph C3["3. Lightweight VM + Container (USED HERE: Colima vz)"]
-        direction TB
-        C3_App["Agent / Code (non-root vscode, cap_drop ALL, no-new-privileges, core=0)"]
-        C3_CBound["- - - - BOUNDARY 2: Container namespaces / :ro mounts / cap_drop - - - -"]
-        C3_Eng["Docker Engine (inside lightweight VM)"]
-        C3_GKern["Dedicated Minimal Linux Kernel (no GUI bloat)"]
-        C3_VBound["- - - - BOUNDARY 1: Apple vz Hypervisor (separate kernel) - - - -"]
-        C3_VZ["Virtualization Layer: Apple Virtualization.framework (vz)"]
-        C3_Host["Host OS: macOS (Apple Silicon)"]
-        C3_HW["Hardware (M1 Pro)"]
-        C3_App --- C3_CBound --- C3_Eng --- C3_GKern --- C3_VBound --- C3_VZ --- C3_Host --- C3_HW
-    end
-
-    style C1_Bound fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4
-    style C2_Bound fill:none,stroke:#dc2626,stroke-width:2px,stroke-dasharray:6 4
-    style C3_CBound fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4
-    style C3_VBound fill:none,stroke:#16a34a,stroke-width:2px,stroke-dasharray:6 4
-```
-
-| Model | Kernel Isolation | Overhead / Boot | Why / Why Not Here |
-| --- | --- | --- | --- |
-| **Shared-kernel container** | Shared host kernel (namespaces/cgroups only) | Lowest / instant | macOS has no native Linux kernel, and a kernel bug can affect the host |
-| **Traditional full VM** | Separate guest kernel + emulated devices | Highest / slower | Stronger isolation, but heavier RAM/CPU and extra background services |
-| **Lightweight VM (`Colima + vz`)** | **Separate minimal Linux kernel** + container boundary inside | Low / fast (`virtiofs`) | Gives **two stacked boundaries** (VM + container) with a lean `4 CPU / 6 GB` footprint |
+**Why a lightweight VM (`vz`) instead of a heavier stock VM:**
+- Minimal Linux VM via Apple's native `Virtualization.framework` (`vz`) with explicit `4 CPU / 6 GB RAM` cap and zero bundled GUI/background daemons (lightweight VM, not a Firecracker-style microVM).
+- Explicit socket pinning to `~/.colima/default/docker.sock` (`colima` context) instead of `/var/run/docker.sock`.
+- Open-source & auditable.
 
 ## Layout
 
-- `compose.yaml` / `Dockerfile` / `.dockerignore` / `requirements.txt` — Hardened Linux container workspace (runs inside Colima `vz` VM) with `:ro` host-config overlays and isolated named volumes.
-- `Makefile` — Shortcuts for setup (`--mount "$PWD:w"`), shell, testing, offline sandbox, backups, and shutdown.
+- `compose.yaml` / `Dockerfile` / `.dockerignore` / `requirements.txt` — Hardened Linux container workspace with `agent_work:/workspace`, `/host-repo:ro`, and isolated named volumes.
+- `Makefile` — Shortcuts for fail-loudly `init`, `sync-in`, `fetch-agent`, `test`, `test-isolation`, `sandbox-offline`, `backup-db`, and `stop`.
 - `.env.example` — Non-secret configuration defaults (prefer short-lived tokens over static secrets).
 - `devbox.json` — Optional reproducible Nix environment via Devbox.
 - `.devcontainer/` — Dev Container config attaching Antigravity IDE inside the container.
 - `.vscode/` — Workspace editor settings and recommended extensions.
-- `.github/workflows/ci.yml` — Automated Compose validation, syntax check, unit tests, and **live container isolation tests** in both `workspace` and `sandbox-offline`.
+- `.github/workflows/ci.yml` — Automated Compose validation, syntax check, unit tests, and **live container isolation & bypass regression tests** in both `workspace` and `sandbox-offline`.
 - `.agents/skills/` — Antigravity-discovered skills (see [workspace-ops](.agents/skills/workspace-ops/SKILL.md)).
 - `memory/` — Standalone `sqlite-vec` checkpoint/token-log schema (`EMBED_DIM = 8` placeholder; not wired to an agent runtime yet).
-- `tests/` — Unit tests (`test_checkpoint_store.py`) and container isolation smoke tests (`test_container_isolation.py`).
+- `tests/` — Unit tests (`test_checkpoint_store.py`) and container isolation + bypass regression tests (`test_container_isolation.py`).
 - `artifacts/` — Generated reports, exports, and saved outputs.
 - `html/` — Standalone HTML pages, dashboards, and previews (including the static snapshot [isolation_explorer.html](html/isolation_explorer.html), which loads Tailwind from gstatic CDN).
 
-## Quick Start
+## Common Shortcuts
 
 ```bash
-# One-command setup: starts Colima scoped to $PWD, builds container, fixes volume permissions, runs smoke test
-make init
-```
-
-Common shortcuts (see `Makefile`):
-
-```bash
-make up              # Rebuild and start the workspace container
-make shell           # Open a bash shell inside the container (as non-root vscode)
-make demo            # Smoke-test sqlite-vec checkpoint memory
+make init            # Fail-loudly mount check, start Colima, build, seed agent_work, run demo
+make sync-in         # Clone /host-repo into /workspace (first run) or git fetch updates
+make fetch-agent     # Export agent commits via git bundle to agent/review for inspection
+make shell           # Open a bash shell inside workspace (as non-root vscode)
 make test            # Syntax check + unit tests inside workspace
-make test-isolation  # Verify container & offline isolation boundaries
-make list            # List all runs, checkpoints, and memory docs
-make latest          # Show the latest checkpoint
+make test-isolation  # Run isolation & bypass regression tests in workspace + sandbox-offline
+make sandbox-offline # Offline hardened shell (network=none, :ro repo, /out volume, no pip_cache)
 make backup-db       # WAL-safe online backup to artifacts/agent_memory_backup.db
 make stop            # Stop the container and Colima cleanly
 ```
 
-## Offline / Hardened Mode
-
-For untrusted code or adversarial agent loops, use the optional `sandbox-offline` profile (`network_mode: none`, `cap_drop: [ALL]`, `cpus: 2`, `mem_limit: 2g`, `.:/workspace:ro`, writable `artifacts/` & `html/` only, separate `agent_memory_offline` volume, no `pip_cache`):
-
-```bash
-make sandbox-offline
-```
-
 ## Secretless Temp Tokens (No Static `.env` Secrets)
 
-Avoid storing long-lived API keys in `.env` files. Instead, inject **short-lived tokens** for a single command from the host:
+Inject **short-lived tokens** for a single command from the host:
 
-- **OIDC / CLI-minted tokens** (e.g., `gcloud auth print-access-token`, `gh auth token`, AWS SSO):
-  ```bash
-  docker compose exec -e MY_API_TOKEN="<short-lived-token>" workspace python3 your_script.py
-  ```
-- **Passkey / Touch ID secret managers** (e.g., 1Password CLI `op run` or macOS Keychain): unlock on the host and inject into that single process so secrets never hit disk inside the container or repo.
+```bash
+docker compose exec -e MY_API_TOKEN="<short-lived-token>" workspace python3 your_script.py
+```
 
 ## Shutting Down
 
 ```bash
-# 1. Stop the workspace container cleanly (preserves named volumes)
-docker compose stop
-
-# 2. Stop the Colima VM (frees RAM & CPU on macOS)
-colima stop
+make stop
 ```
 
-> Avoid `docker compose down -v` — the `-v` flag deletes the `agent_memory`, `agent_memory_offline`, and `pip_cache` volumes.
+> Avoid `docker compose down -v` — the `-v` flag deletes `agent_work`, `agent_memory`, `agent_memory_offline`, `agent_offline_out`, and `pip_cache`.
