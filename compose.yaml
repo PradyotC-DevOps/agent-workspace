@@ -24,6 +24,33 @@ services:
       # Keep pip cache off virtiofs without shadowing /opt/venv from the image
       - pip_cache:/home/vscode/.cache/pip
 
+  sandbox-offline:
+    profiles: ["offline"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    network_mode: none
+    cap_drop:
+      - ALL
+    cpus: 2
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      core: 0
+    environment:
+      - AGENT_MEMORY_DB=/data/memory/agent_memory.db
+      - ARTIFACTS_DIR=/workspace/artifacts
+      - HTML_DIR=/workspace/html
+    volumes:
+      - .:/workspace:cached
+      - agent_memory:/data/memory
+      - pip_cache:/home/vscode/.cache/pip
+
 volumes:
   agent_memory:
   pip_cache:

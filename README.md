@@ -4,30 +4,55 @@ Self-contained, isolated development workspace for Antigravity IDE projects on A
 
 ## Layout
 
-- `compose.yaml` / `Dockerfile` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
+- `compose.yaml` / `Dockerfile` / `requirements.txt` — Isolated Linux container workspace (runs inside Colima `vz` VM) with named volumes for `sqlite-vec` and caches.
+- `Makefile` — Shortcuts for setup, shell, testing, offline sandbox, backups, and shutdown.
+- `.env.example` — Non-secret configuration defaults (prefer short-lived tokens over static secrets).
 - `devbox.json` — Optional reproducible Nix environment via Devbox.
 - `.devcontainer/` — Dev Container config attaching Antigravity IDE inside the container.
 - `.vscode/` — Workspace editor settings and recommended extensions.
+- `.github/workflows/ci.yml` — Automated Compose validation, syntax check, and unit tests.
 - `.agents/skills/` — Antigravity-discovered skills (see [workspace-ops](.agents/skills/workspace-ops/SKILL.md)).
 - `memory/` — `sqlite-vec` schema and Python helper for prompt-chain checkpoints, token usage logs, LLM summaries, and RAG embeddings.
+- `tests/` — Unit tests for `memory/checkpoint_store.py`.
 - `artifacts/` — Generated reports, exports, and saved outputs.
 - `html/` — Standalone HTML pages, dashboards, and previews.
 
 ## Quick Start
 
 ```bash
-# 1. Start Colima (Apple Virtualization.framework)
-colima start --vm-type vz --mount-type virtiofs --cpu 4 --memory 6 --disk 40
-
-# 2. Build and start the isolated workspace container
-docker compose up -d --build
-
-# 3. Smoke-test the sqlite-vec checkpoint memory layer
-docker compose exec workspace python3 memory/checkpoint_store.py --demo
-
-# 4. Open a shell inside the isolated workspace
-docker compose exec workspace bash
+# One-command setup: starts Colima, builds container, fixes volume permissions, runs smoke test
+make init
 ```
+
+Common shortcuts (see `Makefile`):
+
+```bash
+make up          # Rebuild and start the workspace container
+make shell       # Open a bash shell inside the container (as non-root vscode)
+make demo        # Smoke-test sqlite-vec checkpoint memory
+make list        # List all runs, checkpoints, and memory docs
+make latest      # Show the latest checkpoint
+make backup-db   # WAL-safe online backup to artifacts/agent_memory_backup.db
+make stop        # Stop the container and Colima cleanly
+```
+
+## Offline / Hardened Mode
+
+For untrusted code or adversarial agent loops, use the optional `sandbox-offline` profile (`network_mode: none`, `cap_drop: [ALL]`, `cpus: 2`, `mem_limit: 2g`):
+
+```bash
+make sandbox-offline
+```
+
+## Secretless Temp Tokens (No Static `.env` Secrets)
+
+Avoid storing long-lived API keys in `.env` files. Instead, inject **short-lived tokens** for a single command from the host:
+
+- **OIDC / CLI-minted tokens** (e.g., `gcloud auth print-access-token`, `gh auth token`, AWS SSO):
+  ```bash
+  docker compose exec -e MY_API_TOKEN="<short-lived-token>" workspace python3 your_script.py
+  ```
+- **Passkey / Touch ID secret managers** (e.g., 1Password CLI `op run` or macOS Keychain): unlock on the host and inject into that single process so secrets never hit disk inside the container or repo.
 
 ## Shutting Down
 
