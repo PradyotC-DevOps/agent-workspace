@@ -5,5 +5,5 @@
   },
   "editor.formatOnSave": true,
   "terminal.integrated.cwd": "${workspaceFolder}",
-  "python.defaultInterpreterPath": "/opt/venv/bin/python"
+  "dev.containers.dockerSocketPath": "/Users/pradyot/.colima/default/docker.sock"
 }

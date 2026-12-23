@@ -1,0 +1,25 @@
+{
+  "name": "Agent Workspace",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "workspace",
+  "workspaceFolder": "/workspace",
+  "shutdownAction": "none",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "jetify-com.devbox",
+        "alexcvzz.vscode-sqlite"
+      ],
+      "settings": {
+        "files.exclude": {
+          "**/__pycache__": true,
+          ".devbox": true
+        },
+        "editor.formatOnSave": true,
+        "terminal.integrated.cwd": "/workspace",
+        "python.defaultInterpreterPath": "/opt/venv/bin/python"
+      }
+    }
+  }
+}

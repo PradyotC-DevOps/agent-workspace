@@ -9,6 +9,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
+    wget \
+    procps \
     ca-certificates \
     jq \
     sqlite3 \

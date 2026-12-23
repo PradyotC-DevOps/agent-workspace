@@ -195,16 +195,56 @@ def run_demo(db_path: str) -> None:
     print(json.dumps({"db_path": db_path, "last_checkpoint": last, "top_hit": hits}, indent=2))
 
 
+def list_all(conn: sqlite3.Connection) -> dict:
+    return {
+        "runs": [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY created_at").fetchall()],
+        "checkpoints": [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, run_id, step_index, step_name, status, summary, prompt_tokens, completion_tokens "
+                "FROM checkpoints ORDER BY id"
+            ).fetchall()
+        ],
+        "memory_docs": [
+            dict(r)
+            for r in conn.execute(
+                "SELECT doc_id, run_id, source, content FROM memory_docs ORDER BY doc_id"
+            ).fetchall()
+        ],
+    }
+
+
+def get_latest_checkpoint(conn: sqlite3.Connection, run_id: str | None = None) -> dict | None:
+    if run_id:
+        return get_last_checkpoint(conn, run_id)
+    row = conn.execute("SELECT * FROM checkpoints ORDER BY id DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="sqlite-vec agent memory helper")
     parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Path to SQLite DB file")
     parser.add_argument("--demo", action="store_true", help="Run a smoke test")
+    parser.add_argument("--list", action="store_true", help="List all runs, checkpoints, and memory docs")
+    parser.add_argument(
+        "--latest",
+        nargs="?",
+        const="__any__",
+        metavar="RUN_ID",
+        help="Show the latest checkpoint (optionally filtered by RUN_ID)",
+    )
     args = parser.parse_args()
     if args.demo:
         run_demo(args.db)
+        return
+    conn = connect(args.db)
+    init_schema(conn)
+    if args.list:
+        print(json.dumps(list_all(conn), indent=2))
+    elif args.latest is not None:
+        run_id = None if args.latest == "__any__" else args.latest
+        print(json.dumps(get_latest_checkpoint(conn, run_id), indent=2))
     else:
-        conn = connect(args.db)
-        init_schema(conn)
         print(f"Initialized schema at {args.db}")
 
 
