@@ -47,10 +47,14 @@ services:
       - ARTIFACTS_DIR=/workspace/artifacts
       - HTML_DIR=/workspace/html
     volumes:
+      # Scoped mount: ONLY this project folder (never $HOME)
+      # Note: kept writable so offline tests can emit artifacts; append :ro for strict read-only runs
       - .:/workspace:cached
-      - agent_memory:/data/memory
+      # Separate named volume so untrusted offline runs cannot corrupt live agent_memory.db
+      - agent_memory_offline:/data/memory
       - pip_cache:/home/vscode/.cache/pip
 
 volumes:
   agent_memory:
+  agent_memory_offline:
   pip_cache:

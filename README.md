@@ -17,11 +17,12 @@ flowchart TB
     subgraph Used["USED HERE: Colima vz microVM Path"]
         ColimaSock["~/.colima/default/docker.sock"]
         VM["Colima microVM: Apple vz (4 CPU / 6 GB cap, fast boot, no GUI bloat)"]
-        MountGate["virtiofs share (scoped strictly to agent-workspace/)"]
+        MountGate["virtiofs share (Colima default mounts $HOME into VM)"]
         Engine["Docker Engine inside vz microVM"]
         WS["workspace (non-root vscode, no-new-privileges, core=0)"]
         OFF["sandbox-offline (network_mode: none, cap_drop ALL, 2 CPU / 2 GB)"]
         DB[("agent_memory volume (native Linux FS, safe SQLite WAL)")]
+        DBOFF[("agent_memory_offline volume (isolated offline DB)")]
         PIP[("pip_cache volume (native Linux FS, fast cache I/O)")]
     end
 
@@ -40,10 +41,12 @@ flowchart TB
 
     Repo -->|"1. host -> VM (virtiofs)"| MountGate
     MountGate -->|"2. VM -> container (.:/workspace:cached)"| WS
-    Blocked -.->|"blocked (not shared)"| MountGate
+    Blocked -.->|"blocked by container bind-mount (not mounted in container)"| WS
 
     WS --> DB
     WS --> PIP
+    OFF --> DBOFF
+    OFF --> PIP
 
     DockerCLI -.->|"ignored"| DefaultSock
     DefaultSock --> VendorVM
@@ -55,8 +58,8 @@ flowchart TB
 - **Open-source & auditable**: No hidden vendor defaults or broader automatic file-sharing rules.
 
 **Why and how files are mounted:**
-- **Source code (`virtiofs` -> `.:/workspace:cached`)**: Only `agent-workspace/` crosses from macOS into the microVM via `virtiofs`, then bind-mounts to `/workspace`. Edits sync live and stay Git-reversible, while `$HOME`, `~/.ssh`, and Keychain never leave macOS.
-- **SQLite & caches (native Linux named volumes)**: `agent_memory` (`/data/memory/agent_memory.db`) and `pip_cache` (`/home/vscode/.cache/pip`) live *inside* the VM's own Linux disk, avoiding `virtiofs` SQLite WAL locking/corruption issues and keeping I/O fast across container rebuilds.
+- **Boundary accuracy (`virtiofs` vs. container bind-mount)**: With Colima's default `mounts: []` in `~/.colima/default/colima.yaml`, Colima mounts `$HOME` (writable) into the **microVM** itself. It is the **Docker Compose bind-mount** (`.:/workspace:cached`) that restricts the **container** strictly to `agent-workspace/`, keeping `$HOME`, `~/.ssh`, and Keychain unmounted inside the container. To tighten the VM boundary too, set explicit `mounts:` in `~/.colima/default/colima.yaml` pointing only at this repo.
+- **SQLite & caches (native Linux named volumes)**: `agent_memory` (`/data/memory/agent_memory.db`), `agent_memory_offline` (for `sandbox-offline`), and `pip_cache` (`/home/vscode/.cache/pip`) live *inside* the VM's own Linux disk, avoiding `virtiofs` SQLite WAL locking/corruption issues and keeping untrusted offline runs from touching the live database.
 
 ### VM vs Shared-Kernel Container vs microVM (Security Boundaries)
 
@@ -120,7 +123,7 @@ flowchart TB
 - `.github/workflows/ci.yml` — Automated Compose validation, syntax check, and unit tests.
 - `.agents/skills/` — Antigravity-discovered skills (see [workspace-ops](.agents/skills/workspace-ops/SKILL.md)).
 - `memory/` — `sqlite-vec` schema and Python helper for prompt-chain checkpoints, token usage logs, LLM summaries, and RAG embeddings.
-- `tests/` — Unit tests for `memory/checkpoint_store.py`.
+- `tests/` — Unit tests for `memory/checkpoint_store.py` and container isolation smoke tests (`tests/test_container_isolation.py`).
 - `artifacts/` — Generated reports, exports, and saved outputs.
 - `html/` — Standalone HTML pages, dashboards, and previews.
 
@@ -136,8 +139,10 @@ Common shortcuts (see `Makefile`):
 ```bash
 make up          # Rebuild and start the workspace container
 make shell       # Open a bash shell inside the container (as non-root vscode)
-make demo        # Smoke-test sqlite-vec checkpoint memory
-make list        # List all runs, checkpoints, and memory docs
+make demo            # Smoke-test sqlite-vec checkpoint memory
+make test            # Syntax check + unit tests inside workspace
+make test-isolation  # Verify container & offline isolation boundaries
+make list            # List all runs, checkpoints, and memory docs
 make latest      # Show the latest checkpoint
 make backup-db   # WAL-safe online backup to artifacts/agent_memory_backup.db
 make stop        # Stop the container and Colima cleanly
@@ -145,11 +150,13 @@ make stop        # Stop the container and Colima cleanly
 
 ## Offline / Hardened Mode
 
-For untrusted code or adversarial agent loops, use the optional `sandbox-offline` profile (`network_mode: none`, `cap_drop: [ALL]`, `cpus: 2`, `mem_limit: 2g`):
+For untrusted code or adversarial agent loops, use the optional `sandbox-offline` profile (`network_mode: none`, `cap_drop: [ALL]`, `cpus: 2`, `mem_limit: 2g`, separate `agent_memory_offline` volume):
 
 ```bash
 make sandbox-offline
 ```
+
+> Note: `/workspace` remains writable inside `sandbox-offline` so offline scripts can write outputs to `artifacts/` and `html/`. Change `.:/workspace:cached` to `.:/workspace:ro` in `compose.yaml` if running untrusted code that must not modify the repo.
 
 ## Secretless Temp Tokens (No Static `.env` Secrets)
 
@@ -175,6 +182,7 @@ colima stop
 
 ## Isolation Rules
 
-- Only this workspace directory is mounted into the container (never `$HOME`).
-- The `sqlite-vec` database lives on a named Docker volume (`agent_memory`) so SQLite file locking is reliable and persists across container rebuilds.
+- Only this workspace directory is bind-mounted into the container (never `$HOME`). Note that Colima's default `mounts: []` still exposes `$HOME` to the VM layer unless explicitly restricted in `~/.colima/default/colima.yaml`.
+- The `sqlite-vec` database lives on a named Docker volume (`agent_memory`; `sandbox-offline` uses a separate `agent_memory_offline` volume) so SQLite file locking is reliable and persists across container rebuilds.
+- Run `make test-isolation` to verify both `workspace` and `sandbox-offline` security boundaries programmatically.
 - Use Git branches and diffs to review all agent-made changes before merging.
